@@ -58,3 +58,29 @@ if (ensureTable($db, $prefix, $table_saraban_template_pin)) {
     }
     $content[] = '<li class="correct">saraban_template_pin อัปเกรดสำเร็จ</li>';
 }
+
+// =============================================================================
+// saraban_counter — เลขล่าสุดของแต่ละทะเบียน
+// =============================================================================
+$table_saraban_counter = $prefix.'_saraban_counter';
+if (ensureTable($db, $prefix, $table_saraban_counter)) {
+    $content[] = '<li class="correct">saraban_counter: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_counter)) {
+        $content[] = '<li class="correct">saraban_counter: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_counter อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_number — ทะเบียนเลขที่ออกแล้ว
+// =============================================================================
+$table_saraban_number = $prefix.'_saraban_number';
+if (ensureTable($db, $prefix, $table_saraban_number)) {
+    $content[] = '<li class="correct">saraban_number: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_number)) {
+        $content[] = '<li class="correct">saraban_number: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_number อัปเกรดสำเร็จ</li>';
+}

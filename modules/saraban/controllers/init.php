@@ -59,7 +59,8 @@ class Controller extends \Gcms\Controller
                 'children' => [
                     ['title' => 'เอกสารของฉัน', 'url' => '/saraban', 'icon' => 'icon-list'],
                     ['title' => 'ร่างหนังสือใหม่', 'url' => '/saraban-new', 'icon' => 'icon-edit'],
-                    ['title' => 'คลังต้นแบบ', 'url' => '/saraban-templates', 'icon' => 'icon-copy']
+                    ['title' => 'คลังต้นแบบ', 'url' => '/saraban-templates', 'icon' => 'icon-copy'],
+                    ['title' => 'ทะเบียนเลข', 'url' => '/saraban-numbers', 'icon' => 'icon-number']
                 ]
             ]
         ], 'dashboard');

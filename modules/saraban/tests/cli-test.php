@@ -40,6 +40,7 @@ Kotchasan::createWebApplication('Gcms\Config');
 use Saraban\Docx\Model as Docx;
 use Saraban\Forms\Model as Forms;
 use Saraban\Layout\Model as Layout;
+use Saraban\Numbers\Model as Numbers;
 use Saraban\Org\Model as Org;
 use Saraban\Pdf\Model as Pdf;
 use Saraban\Salutations\Model as Salutations;
@@ -875,6 +876,129 @@ if (!$useDb) {
 
             $r = $call($tpl, 'remove', 'POST', $admin, [], ['key' => $privKey]);
             check('ผู้ดูแลลบต้นแบบที่ผู้อื่นแชร์ได้ และหมุดที่ชี้มาถูกลบด้วย', $r['code'] === 200 && Templates::find($privKey, $users['owner']) === null && (int) $db->count('saraban_template_pin', [['template_key', $privKey]]) === 0);
+
+            section('10) ทะเบียนเลข');
+            $unitA = 'ทดสอบเลข '.bin2hex(random_bytes(3));
+            $unitB = $unitA.'ข';
+            $agency = $unitA.' กรม';
+            $testUnits = [$unitA, $unitB, $agency];
+            $ownerId = $users['owner'];
+            $ext = function ($unit) {
+                return ['doc_no' => $unit.'/'];
+            };
+            check('ชนิดหนังสือกับทะเบียน: ภายนอก ภายใน ประทับตรา ใช้ทะเบียนส่ง คำสั่งแยก บันทึกการประชุมไม่มี',
+                Numbers::registerFor('external') === 'send' && Numbers::registerFor('internal') === 'send' && Numbers::registerFor('stamped') === 'send'
+                && Numbers::registerFor('certificate') === 'certificate' && Numbers::registerFor('order') === 'order' && Numbers::registerFor('minutes') === null);
+            check('ไม่มีรหัสหน่วยงาน (ว่างหรือมีแต่เลข) หรือคำสั่งไม่มีส่วนราชการ ออกเลขไม่ได้',
+                isset(Numbers::target('external', ['doc_no' => ''])['error']) && isset(Numbers::target('external', ['doc_no' => '123'])['error'])
+                && isset(Numbers::target('order', ['agency' => ' '])['error']));
+            check('รหัสหน่วยงานมาจากช่อง "ที่" (ตัดเลขเดิมหลัง /)', Numbers::target('external', ['doc_no' => 'นร 0105/77'])['unit'] === 'นร 0105');
+            $first = Numbers::issue($ownerId, 0, 'external', $ext($unitA), 2569);
+            $second = Numbers::issue($ownerId, 0, 'internal', $ext($unitA), 2569);
+            check('ออกเลขเรียงต่อกันในทะเบียนส่ง (ภายนอกและภายในใช้ชุดเดียวกัน)', $first['status'] === 'issued' && $first['number']['seq'] === 1 && $second['number']['seq'] === 2 && $second['number']['doc_no'] === $unitA.'/2');
+            $otherUnit = Numbers::issue($ownerId, 0, 'external', $ext($unitB), 2569);
+            $nextYear = Numbers::issue($ownerId, 0, 'external', $ext($unitA), 2570);
+            $cert = Numbers::issue($ownerId, 0, 'certificate', $ext($unitA), 2569);
+            check('แยกนับตามหน่วยงาน ปี และทะเบียน (เริ่ม 1 ใหม่ทุกชุด)', $otherUnit['number']['seq'] === 1 && $nextYear['number']['seq'] === 1 && $cert['number']['seq'] === 1 && $cert['number']['register'] === 'certificate');
+            $order = Numbers::issue($ownerId, 0, 'order', ['agency' => $agency], 2569);
+            check('เลขคำสั่งเป็น ลำดับ/ปี พ.ศ.', $order['number']['doc_no'] === '1/2569');
+            $again = Numbers::issue($ownerId, 0, 'external', $ext($unitA), 2569, 'test-key-'.$unitA);
+            $repeat = Numbers::issue($ownerId, 0, 'external', $ext($unitA), 2569, 'test-key-'.$unitA);
+            check('ส่งคำขอเดิมซ้ำ (เช่น เครือข่ายขาดแล้วกดใหม่) ได้เลขเดิม ไม่ออกเลขใหม่', $again['status'] === 'issued' && $repeat['status'] === 'existing' && $repeat['number']['id'] === $again['number']['id']);
+            $stolen = Numbers::issue($users['other'], 0, 'external', $ext($unitA), 2569, 'test-key-'.$unitA);
+            check('รหัสคำขอของผู้อื่นใช้เอาเลขไม่ได้', $stolen['status'] === 'error');
+            check('ยกเลิกเลขต้องมีเหตุผล', Numbers::cancel($again['number']['id'], $ownerId, ' ')['status'] === 'error');
+            $cancelled = Numbers::cancel($again['number']['id'], $ownerId, 'พิมพ์เรื่องผิด');
+            check('ยกเลิกเลขเก็บเหตุผล ผู้ยกเลิก และเวลา', $cancelled['status'] === 'cancelled' && $cancelled['number']['cancel_reason'] === 'พิมพ์เรื่องผิด' && $cancelled['number']['cancelled_by'] === $ownerId && $cancelled['number']['cancelled_at'] !== null);
+            check('ยกเลิกซ้ำไม่ได้', Numbers::cancel($again['number']['id'], $ownerId, 'ซ้ำ')['status'] === 'error');
+            $after = Numbers::issue($ownerId, 0, 'external', $ext($unitA), 2569);
+            check('เลขที่ยกเลิกไม่ถูกนำกลับมาใช้ (เลขถัดไปต่อจากเลขที่ยกเลิก)', $after['number']['seq'] === $again['number']['seq'] + 1);
+
+            // คำขอพร้อมกันจากหลายกระบวนการ
+            $worker = __DIR__.'/cli-number-worker.php';
+            $spawn = function (array $args) use ($worker) {
+                $cmd = array_merge([PHP_BINARY, $worker], array_map('strval', $args));
+                $pipes = [];
+                $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+
+                return [$proc, $pipes];
+            };
+            $collect = function (array $procs) {
+                $out = [];
+                foreach ($procs as list($proc, $pipes)) {
+                    $text = stream_get_contents($pipes[1]);
+                    $err = stream_get_contents($pipes[2]);
+                    fclose($pipes[1]);
+                    fclose($pipes[2]);
+                    proc_close($proc);
+                    $json = json_decode($text, true);
+                    $out[] = is_array($json) ? $json : ['seqs' => [], 'statuses' => [], 'errors' => [trim($text.' '.$err)]];
+                }
+
+                return $out;
+            };
+            $procs = [];
+            for ($i = 0; $i < 5; $i++) {
+                $procs[] = $spawn([$ownerId, 12, 2571, $unitA]);
+            }
+            $results5 = $collect($procs);
+            $seqs = array_merge(...array_column($results5, 'seqs'));
+            $errors = array_merge(...array_column($results5, 'errors'));
+            sort($seqs);
+            check('5 กระบวนการขอพร้อมกัน 60 ครั้ง ได้เลข 1–60 ไม่ซ้ำ ไม่ข้าม', $errors === [] && $seqs === range(1, 60), json_encode(['errors' => $errors, 'count' => count($seqs)], JSON_UNESCAPED_UNICODE));
+            $interleaved = false;
+            foreach ($results5 as $item) {
+                if (!empty($item['seqs']) && $item['seqs'] !== range($item['seqs'][0], $item['seqs'][0] + count($item['seqs']) - 1)) {
+                    $interleaved = true;
+                }
+            }
+            if (!$interleaved) {
+                echo "  (หมายเหตุ: รอบนี้กระบวนการไม่ได้สลับกันจริง ผลข้างบนจึงยืนยันได้น้อยกว่าปกติ)\n";
+            }
+            $procs = [];
+            for ($i = 0; $i < 4; $i++) {
+                $procs[] = $spawn([$ownerId, 3, 2572, $unitA, 'test-same-'.$unitA]);
+            }
+            $results4 = $collect($procs);
+            $ids = array_unique(array_merge(...array_column($results4, 'seqs')));
+            $issued = count(array_filter(array_merge(...array_column($results4, 'statuses')), function ($status) {
+                return $status === 'issued';
+            }));
+            check('คำขอเดิมส่งซ้ำพร้อมกัน 12 ครั้ง ได้เลขเดียว ออกจริงครั้งเดียว', array_values($ids) === [1] && $issued === 1 && (int) $db->value('saraban_counter', 'last_no', [['register', 'send'], ['unit', $unitA], ['year', 2572]]) === 1,
+                json_encode($results4, JSON_UNESCAPED_UNICODE));
+
+            // ผ่าน API กับหนังสือจริง
+            $num = 'Saraban\\Numbers\\Controller';
+            $r = $call($doc, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => ['doc_no' => $unitB.'/'] + samples()['external']]);
+            $numDoc = (int) $r['json']['data']['id'];
+            $r = $call($num, 'issue', 'POST', $owner, [], ['id' => 0, 'request_key' => 'test-api-0-'.$unitA]);
+            check('ออกเลขให้หนังสือที่ยังไม่บันทึกไม่ได้ (404)', $r['code'] === 404);
+            $r = $call($num, 'issue', 'POST', $other, [], ['id' => $numDoc, 'request_key' => 'test-api-x-'.$unitA]);
+            check('ผู้อื่นออกเลขให้หนังสือของเจ้าของไม่ได้ (404)', $r['code'] === 404);
+            $r = $call($num, 'issue', 'POST', $none, [], ['id' => $numDoc]);
+            check('ผู้ไม่มีสิทธิ์สารบรรณใช้ทะเบียนเลขไม่ได้ (403)', $r['code'] === 403);
+            $r = $call($num, 'issue', 'POST', $owner, [], ['id' => $numDoc, 'request_key' => 'test-api-1-'.$unitA]);
+            $apiNumber = isset($r['json']['data']['number']) ? $r['json']['data']['number'] : null;
+            $stored = \Saraban\Document\Model::get($numDoc, $users['owner']);
+            check('ออกเลขผ่าน API แล้วเลขอยู่ในช่อง "ที่" ของหนังสือ', $r['code'] === 200 && $apiNumber && $apiNumber['doc_no'] === $unitB.'/2' && $stored->data['doc_no'] === $unitB.'/2', $r['body']);
+            $r = $call($num, 'issue', 'POST', $owner, [], ['id' => $numDoc, 'request_key' => 'test-api-2-'.$unitA]);
+            check('หนังสือที่มีเลขแล้วกดออกเลขอีกได้เลขเดิม', $r['code'] === 200 && $r['json']['data']['status'] === 'existing' && $r['json']['data']['doc_no'] === $unitB.'/2');
+            $r = $call($doc, 'save', 'POST', $owner, [], ['id' => $numDoc, 'type' => 'external', 'revision' => $stored->revision, 'data' => ['doc_no' => $unitB.'/999'] + $stored->data]);
+            $stored = \Saraban\Document\Model::get($numDoc, $users['owner']);
+            check('แก้ช่อง "ที่" ของหนังสือที่ออกเลขแล้ว ระบบคงเลขทะเบียนไว้', $stored->data['doc_no'] === $unitB.'/2');
+            $r = $call($doc, 'index', 'GET', $owner, ['id' => $numDoc]);
+            check('เปิดหนังสือเห็นเลขทะเบียนที่ผูกอยู่', isset($r['json']['data']['document']['number']['doc_no']) && $r['json']['data']['document']['number']['doc_no'] === $unitB.'/2' && $r['json']['data']['register'] === 'send');
+            $r = $call($num, 'index', 'GET', $other, []);
+            check('ผู้ใช้เห็นเฉพาะเลขที่ตัวเองออก', $r['code'] === 200 && !in_array($apiNumber['id'], array_column($r['json']['data']['numbers'], 'id'), true) && $r['json']['data']['canModerate'] === false);
+            $r = $call($num, 'index', 'GET', $admin, ['register' => 'send']);
+            check('ผู้ดูแลเห็นเลขของทุกคน พร้อมเรื่องและผู้ขอ', in_array($apiNumber['id'], array_column($r['json']['data']['numbers'], 'id'), true));
+            $r = $call($num, 'cancel', 'POST', $other, [], ['number_id' => $apiNumber['id'], 'reason' => 'แอบยกเลิก']);
+            check('ผู้อื่นยกเลิกเลขของเจ้าของไม่ได้ (404)', $r['code'] === 404);
+            $r = $call($num, 'cancel', 'POST', $admin, [], ['number_id' => $apiNumber['id'], 'reason' => 'หนังสือไม่ได้ส่ง']);
+            $stored = \Saraban\Document\Model::get($numDoc, $users['owner']);
+            check('ผู้ดูแลยกเลิกเลขได้ และช่อง "ที่" กลับเป็นรหัสหน่วยงาน', $r['code'] === 200 && $stored->data['doc_no'] === $unitB.'/' && Numbers::forDocument($numDoc) === null, $r['body']);
+            $r = $call($num, 'issue', 'POST', $owner, [], ['id' => $numDoc, 'request_key' => 'test-api-3-'.$unitA]);
+            check('ออกเลขใหม่หลังยกเลิกได้เลขถัดไป', $r['code'] === 200 && $r['json']['data']['doc_no'] === $unitB.'/3');
         } finally {
             if ($orgBackup === null) {
                 @unlink($orgFile);
@@ -894,8 +1018,13 @@ if (!$useDb) {
             $db->delete('saraban_document', [['owner_id', $id]], 0);
             $db->delete('saraban_template', [['owner_id', $id]], 0);
             $db->delete('saraban_template_pin', [['user_id', $id]], 0);
+            $db->delete('saraban_number', [['owner_id', $id]], 0);
             $db->delete('user_session', [['member_id', $id]], 0);
             $db->delete('user', [['id', $id]]);
+        }
+        if (!empty($testUnits)) {
+            $db->delete('saraban_number', [['unit', $testUnits]], 0);
+            $db->delete('saraban_counter', [['unit', $testUnits]], 0);
         }
         echo '  (ลบผู้ใช้ทดสอบ '.count($users)." คนแล้ว)\n";
     }

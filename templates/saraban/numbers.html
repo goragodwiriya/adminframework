@@ -1,0 +1,24 @@
+<!-- ทะเบียนเลข (/saraban-numbers) — เลขที่ออกจากทะเบียนหนังสือส่ง หนังสือรับรอง และคำสั่ง -->
+<div class="card-groups saraban" data-script="sarabanNumbers">
+  <header>
+    <div>
+      <h1 class="icon-number">ทะเบียนเลข</h1>
+      <p>เลขที่ออกให้หนังสือ แยกตามทะเบียน หน่วยงาน และปี พ.ศ. เลขที่ยกเลิกยังอยู่ในทะเบียนพร้อมเหตุผล และไม่ถูกนำกลับมาใช้</p>
+    </div>
+    <div class="saraban-actions">
+      <label class="saraban-filter">
+        <span>ทะเบียน</span>
+        <select data-ref="register"><option value="">ทุกทะเบียน</option></select>
+      </label>
+      <label class="saraban-filter">
+        <span>ปี พ.ศ.</span>
+        <select data-ref="year"><option value="0">ทุกปี</option></select>
+      </label>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <p class="saraban-hint"><span data-ref="scope"></span> ออกเลขได้จากหน้าร่างหนังสือ ด้วยปุ่ม "ออกเลขจากทะเบียน" ใต้ช่อง "ที่"</p>
+    <div data-ref="list"></div>
+  </div>
+</div>

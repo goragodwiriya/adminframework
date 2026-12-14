@@ -66,7 +66,8 @@ class Controller extends ApiController
                     'created_at' => $row->created_at,
                     'updated_at' => $row->updated_at,
                     // เติมช่องที่แบบรุ่นนี้มีแต่ข้อมูลเก่าไม่มี และตัดช่องแปลกปลอม
-                    'data' => Forms::sanitize($type, array_merge(Forms::defaults($type), $row->data))
+                    'data' => Forms::sanitize($type, array_merge(Forms::defaults($type), $row->data)),
+                    'number' => \Saraban\Numbers\Model::forDocument($row->id)
                 ];
             } else {
                 $type = $request->get('type')->filter('a-z');
@@ -90,7 +91,8 @@ class Controller extends ApiController
                     'created_at' => null,
                     'updated_at' => null,
                     'data' => $data,
-                    'template' => $key !== '' ? ['key' => $template['key'], 'name' => $template['name']] : null
+                    'template' => $key !== '' ? ['key' => $template['key'], 'name' => $template['name']] : null,
+                    'number' => null
                 ];
             }
 
@@ -100,6 +102,7 @@ class Controller extends ApiController
                 'salutations' => Forms::SALUTATIONS,
                 'closings' => \Saraban\Salutations\Model::closings(),
                 'salutationGroups' => array_values(\Saraban\Salutations\Model::GROUPS),
+                'register' => \Saraban\Numbers\Model::registerFor($type),
                 'garuda' => self::garuda(),
                 'converter' => \Saraban\Pdf\Model::status()
             ]));
@@ -137,7 +140,13 @@ class Controller extends ApiController
             }
             $id = $request->post('id')->toInt();
             $revision = $request->post('revision')->toInt();
+            // หนังสือที่ออกเลขจากทะเบียนแล้ว ช่อง "ที่" เป็นเลขทะเบียนเสมอ (แก้ได้ด้วยการยกเลิกเลข)
+            $number = $id > 0 ? \Saraban\Numbers\Model::forDocument($id) : null;
+            if ($number && $number['owner_id'] === (int) $login->id && isset($data['doc_no'])) {
+                $data['doc_no'] = $number['doc_no'];
+            }
             $result = Model::save($login->id, $id, $type, $data, $revision);
+            $result['number'] = $number;
             if ($result['status'] === 'notfound') {
                 return $this->errorResponse('ไม่พบเอกสาร หรือคุณไม่ใช่เจ้าของเอกสารนี้', 404);
             }

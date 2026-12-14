@@ -238,3 +238,11 @@
 .saraban-template-bar select { max-width: 22rem; }
 .saraban-template-save { margin-bottom: 1rem; }
 .saraban-check { display: flex; gap: 0.5rem; align-items: flex-start; margin: 0.5rem 0; }
+
+/* ทะเบียนเลข */
+.saraban-number { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; margin-top: 0.35rem; font-size: 0.9rem; }
+.saraban-number-text { color: var(--color-text-muted); }
+.saraban-number-table { width: 100%; border-collapse: collapse; }
+.saraban-number-table th, .saraban-number-table td { border-bottom: 1px solid var(--color-border); padding: 0.4rem 0.5rem; text-align: left; vertical-align: top; }
+.saraban-number-table tr.is-cancelled td { color: var(--color-text-muted); }
+.saraban-number-table tr.is-cancelled td:nth-child(2) { text-decoration: line-through; }
