@@ -14,6 +14,8 @@
 --   position      signer: ตำแหน่ง (หลายบรรทัด) | recipient: ไม่ใช้
 --   acting        signer: รักษาราชการแทน | ปฏิบัติราชการแทน | รักษาการในตำแหน่ง | ว่าง
 --   acting_for    signer: ตำแหน่งที่ลงนามแทน
+--   valid_from    signer: วันแรกที่มีอำนาจลงนาม (ว่าง = ไม่จำกัด)
+--   valid_to      signer: วันสุดท้ายที่มีอำนาจลงนาม (ว่าง = ไม่จำกัด) เช่น ช่วงรักษาราชการแทน
 --   salutation    recipient: คำขึ้นต้น
 --   หนังสือที่ใช้รายชื่อแล้วคัดลอกค่าไปเก็บในฉบับ แก้รายชื่อทีหลังฉบับเดิมไม่เปลี่ยน
 --
@@ -55,6 +57,8 @@ CREATE TABLE `{prefix}_saraban_directory` (
   `position` text DEFAULT NULL,
   `acting` varchar(30) NOT NULL DEFAULT '',
   `acting_for` varchar(255) NOT NULL DEFAULT '',
+  `valid_from` date DEFAULT NULL,
+  `valid_to` date DEFAULT NULL,
   `salutation` varchar(100) NOT NULL DEFAULT '',
   `sort` int(11) NOT NULL DEFAULT 0,
   `created_at` datetime NOT NULL,

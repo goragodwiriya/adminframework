@@ -30,6 +30,12 @@ if (ensureTable($db, $prefix, $table_saraban_directory)) {
     if (convertToUtf8mb4($db, $table_saraban_directory)) {
         $content[] = '<li class="correct">saraban_directory: แปลงเป็น utf8mb4</li>';
     }
+    // ช่วงอำนาจลงนามของผู้ลงนาม (เพิ่มในเฟส 2)
+    foreach (['valid_from' => 'acting_for', 'valid_to' => 'valid_from'] as $_col => $_after) {
+        if (ensureColumn($db, $table_saraban_directory, $_col, 'date', true, null, '', $_after)) {
+            $content[] = '<li class="correct">saraban_directory: เพิ่มคอลัมน์ '.$_col.'</li>';
+        }
+    }
     $content[] = '<li class="correct">saraban_directory อัปเกรดสำเร็จ</li>';
 }
 

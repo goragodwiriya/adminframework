@@ -606,7 +606,8 @@ window.sarabanEditor = function (element) {
     errors: [],
     warnings: [],
     layout: null,
-    previewSeq: 0
+    previewSeq: 0,
+    pageIssues: []
   };
   window.sarabanEditorState = state;
   let previewTimer = null;
@@ -879,7 +880,7 @@ window.sarabanEditor = function (element) {
         org.signers.forEach((item) => {
           const option = document.createElement('option');
           option.value = String(item.id);
-          option.textContent = item.name + ' — ' + item.lines.split('\n').join(' ');
+          option.textContent = item.name + ' — ' + item.lines.split('\n').join(' ') + (item.period ? ' (' + item.period + ')' : '');
           select.appendChild(option);
         });
         select.addEventListener('change', () => {
@@ -938,7 +939,7 @@ window.sarabanEditor = function (element) {
     const items = [];
     const add = (item, tone) => {
       const field = fields[item.field];
-      if (field) {
+      if (field && tone !== 'info') {
         field.wrap.classList.add(tone === 'error' ? 'is-error' : 'is-warning');
         const message = field.wrap.querySelector('.saraban-field-message');
         if (message && !message.textContent) message.textContent = item.message;
@@ -947,8 +948,8 @@ window.sarabanEditor = function (element) {
       const button = sarabanEl('button', '', item.message);
       button.type = 'button';
       button.addEventListener('click', () => {
-        showPane('form');
         if (field) {
+          showPane('form');
           field.wrap.scrollIntoView({block: 'center', behavior: 'smooth'});
           field.focus();
         }
@@ -958,6 +959,8 @@ window.sarabanEditor = function (element) {
     };
     state.errors.forEach((item) => add(item, 'error'));
     state.warnings.forEach((item) => add(item, 'warning'));
+    // ผลตรวจหน้าจาก PDF (ล้างทุกครั้งที่แก้ข้อมูล เพราะจุดตัดหน้าเปลี่ยน)
+    state.pageIssues.forEach((item) => add(item, item.level === 'warning' ? 'warning' : 'info'));
     refs.checks.replaceChildren(...items);
     refs.checks.hidden = items.length === 0;
   };
@@ -979,6 +982,7 @@ window.sarabanEditor = function (element) {
 
   const changed = () => {
     markDirty();
+    state.pageIssues = [];
     clearTimeout(previewTimer);
     previewTimer = setTimeout(requestPreview, 400);
   };
@@ -990,6 +994,7 @@ window.sarabanEditor = function (element) {
     refs.save.disabled = busy;
     refs.docx.disabled = busy;
     refs.pdf.disabled = busy || !state.converterReady;
+    refs.pageCheck.disabled = busy || !state.converterReady;
     refs.saveTemplate.disabled = busy;
   };
 
@@ -1081,6 +1086,29 @@ window.sarabanEditor = function (element) {
     } else {
       window.location.href = exportUrl('pdf');
     }
+  });
+
+  refs.pageCheck.addEventListener('click', async () => {
+    refs.pageCheck.disabled = true;
+    setState('กำลังตรวจหน้าจาก PDF…', '');
+    const result = await sarabanPost('api/saraban/document/pages', {type: state.type, data: state.data});
+    refs.pageCheck.disabled = state.saving || !state.converterReady;
+    if (!result.ok || !result.data) {
+      setState('ตรวจหน้าไม่สำเร็จ', 'error');
+      NotificationManager.error(result.message || 'ตรวจหน้าไม่สำเร็จ');
+      return;
+    }
+    const issues = result.data.issues.slice();
+    if (!result.data.textChecked && result.data.pages > 1) {
+      issues.push({level: 'info', field: '', message: 'เซิร์ฟเวอร์ไม่มี pdftotext จึงตรวจได้เฉพาะจำนวนหน้า ยังไม่ได้ตรวจว่ากลุ่มลงนามอยู่โดด ๆ หรือไม่'});
+    }
+    if (!issues.length) {
+      issues.push({level: 'info', field: '', message: 'PDF มี ' + result.data.pages + ' หน้า ไม่พบปัญหาการตัดหน้า'});
+    }
+    state.pageIssues = issues;
+    setState(state.dirty ? 'ยังไม่ได้บันทึก' : 'ตรวจหน้าแล้ว', state.dirty ? '' : 'success');
+    showPane('preview');
+    showChecks();
   });
 
   /* ----- ต้นแบบ ----- */
@@ -1205,6 +1233,7 @@ window.sarabanEditor = function (element) {
     if (doc.template) notices.push('เริ่มจากต้นแบบ "' + doc.template.name + '" เติมช่อง "……" ให้ครบ และตรวจข้อความก่อนส่งออก');
     sarabanNotices(refs.notices, notices);
     refs.pdf.title = state.converterReady ? '' : 'ตัวแปลง PDF ยังไม่พร้อม';
+    if (!state.converterReady) refs.pageCheck.title = 'ตัวแปลง PDF ยังไม่พร้อม';
     buildForm();
     attachDirectory();
     loadTemplates();
@@ -1313,7 +1342,7 @@ window.sarabanSettings = function (element) {
       });
     } else {
       input = document.createElement('input');
-      input.type = 'text';
+      input.type = def.kind === 'date' ? 'date' : 'text';
       if (def.list) input.setAttribute('list', def.list);
     }
     input.id = id;
@@ -1352,7 +1381,9 @@ window.sarabanSettings = function (element) {
         {name: 'name', label: 'ชื่อเต็มผู้ลงนาม', placeholder: 'เช่น นายสมชาย ใจดี'},
         {name: 'position', label: 'ตำแหน่ง', kind: 'textarea'},
         {name: 'acting', label: 'ลงนามแทน', kind: 'select', options: org.state.acting.map((text) => [text, text === '' ? '— ไม่ได้ลงนามแทน —' : text])},
-        {name: 'acting_for', label: 'ตำแหน่งที่ลงนามแทน', placeholder: 'เช่น ผู้อำนวยการสำนักงานทดสอบ'}
+        {name: 'acting_for', label: 'ตำแหน่งที่ลงนามแทน', placeholder: 'เช่น ผู้อำนวยการสำนักงานทดสอบ'},
+        {name: 'valid_from', label: 'มีอำนาจลงนามตั้งแต่', kind: 'date', hint: 'ว่างไว้ = ไม่จำกัด'},
+        {name: 'valid_to', label: 'ถึงวันที่', kind: 'date', hint: 'เช่น วันสุดท้ายของคำสั่งให้รักษาราชการแทน ว่างไว้ = ไม่จำกัด'}
       ]
       : [
         {name: 'salutation', label: 'คำขึ้นต้น', list: 'saraban-org-salutations'},
@@ -1408,6 +1439,10 @@ window.sarabanSettings = function (element) {
       if (kind === 'signer') {
         text.appendChild(sarabanEl('strong', '', '(' + item.name + ')'));
         item.lines.split('\n').forEach((line) => text.appendChild(sarabanEl('span', '', line)));
+        if (item.period) {
+          text.appendChild(sarabanEl('span', 'saraban-period' + (item.active ? '' : ' saraban-period-off'),
+            'มีอำนาจลงนาม ' + item.period + (item.active ? '' : ' (วันนี้อยู่นอกช่วง)')));
+        }
       } else {
         text.appendChild(sarabanEl('strong', '', item.salutation + ' ' + item.name));
       }

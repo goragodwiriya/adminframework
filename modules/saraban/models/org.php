@@ -159,7 +159,7 @@ class Model extends \Kotchasan\Model
     public static function entries($kind)
     {
         $rows = static::createQuery()
-            ->select('id', 'kind', 'name', 'position', 'acting', 'acting_for', 'salutation', 'sort')
+            ->select('id', 'kind', 'name', 'position', 'acting', 'acting_for', 'valid_from', 'valid_to', 'salutation', 'sort')
             ->from('saraban_directory')
             ->where([['kind', $kind]])
             ->orderBy('sort', 'ASC')
@@ -181,7 +181,7 @@ class Model extends \Kotchasan\Model
     public static function find($id)
     {
         $row = static::createQuery()
-            ->select('id', 'kind', 'name', 'position', 'acting', 'acting_for', 'salutation', 'sort')
+            ->select('id', 'kind', 'name', 'position', 'acting', 'acting_for', 'valid_from', 'valid_to', 'salutation', 'sort')
             ->from('saraban_directory')
             ->where([['id', (int) $id]])
             ->first();
@@ -203,11 +203,15 @@ class Model extends \Kotchasan\Model
             'position' => (string) $row->position,
             'acting' => $row->acting,
             'acting_for' => $row->acting_for,
+            'valid_from' => self::dateOrBlank($row->valid_from),
+            'valid_to' => self::dateOrBlank($row->valid_to),
             'salutation' => $row->salutation,
             'sort' => (int) $row->sort
         ];
         if ($row->kind === 'signer') {
             $entry['lines'] = self::signerPosition($entry);
+            $entry['period'] = self::periodText($entry);
+            $entry['active'] = self::activeOn($entry, date('Y-m-d'));
         }
 
         return $entry;
@@ -249,6 +253,8 @@ class Model extends \Kotchasan\Model
             'position' => '',
             'acting' => '',
             'acting_for' => '',
+            'valid_from' => null,
+            'valid_to' => null,
             'salutation' => '',
             'sort' => isset($input['sort']) ? (int) $input['sort'] : 0
         ];
@@ -267,6 +273,21 @@ class Model extends \Kotchasan\Model
             }
             if ($data['acting'] !== '' && $data['acting'] !== 'ปฏิบัติราชการแทน' && $data['acting_for'] === '') {
                 $errors['acting_for'] = 'กรุณากรอกตำแหน่งที่'.$data['acting'];
+            }
+            // ช่วงอำนาจลงนาม: ว่างได้ทั้งสองด้าน (ไม่จำกัด)
+            foreach (['valid_from' => 'วันเริ่มมีอำนาจ', 'valid_to' => 'วันสิ้นสุดอำนาจ'] as $name => $label) {
+                $value = isset($input[$name]) && is_scalar($input[$name]) ? trim((string) $input[$name]) : '';
+                if ($value === '') {
+                    continue;
+                }
+                if (Forms::isDate($value)) {
+                    $data[$name] = $value;
+                } else {
+                    $errors[$name] = $label.' ไม่ใช่วันที่ที่ถูกต้อง';
+                }
+            }
+            if ($data['valid_from'] !== null && $data['valid_to'] !== null && $data['valid_from'] > $data['valid_to']) {
+                $errors['valid_to'] = 'วันสิ้นสุดอำนาจต้องไม่อยู่ก่อนวันเริ่ม';
             }
         } else {
             $data['salutation'] = mb_substr(self::text(isset($input['salutation']) ? $input['salutation'] : ''), 0, 100);
@@ -349,9 +370,10 @@ class Model extends \Kotchasan\Model
             $data['digits'] = $profile['digits'];
         }
         // รายงานการประชุมลงชื่อผู้จดรายงาน ไม่ใช่ผู้ลงนามของหน่วยงาน
+        // ผู้ลงนามประจำที่หมดหรือยังไม่ถึงช่วงอำนาจไม่ถูกเติมให้
         if ($type !== 'minutes' && array_key_exists('signer_name', $data) && $data['signer_name'] === '' && $profile['signer_id'] > 0) {
             $signer = self::find($profile['signer_id']);
-            if ($signer && $signer['kind'] === 'signer') {
+            if ($signer && $signer['kind'] === 'signer' && $signer['active']) {
                 $data['signer_name'] = $signer['name'];
                 if (array_key_exists('signer_position', $data)) {
                     $data['signer_position'] = $signer['lines'];
@@ -360,5 +382,119 @@ class Model extends \Kotchasan\Model
         }
 
         return $data;
+    }
+
+    /**
+     * @param mixed $value
+     *
+     * @return string Y-m-d หรือ ''
+     */
+    private static function dateOrBlank($value)
+    {
+        $value = $value === null ? '' : substr((string) $value, 0, 10);
+
+        return Forms::isDate($value) ? $value : '';
+    }
+
+    /**
+     * ผู้ลงนามมีอำนาจในวันนั้นหรือไม่ (ขอบเขตรวมวันแรกและวันสุดท้าย ค่าว่าง = ไม่จำกัด)
+     *
+     * @param array $entry
+     * @param string $date Y-m-d
+     *
+     * @return bool
+     */
+    public static function activeOn($entry, $date)
+    {
+        if (!Forms::isDate($date)) {
+            return true;
+        }
+        if (!empty($entry['valid_from']) && $date < $entry['valid_from']) {
+            return false;
+        }
+        if (!empty($entry['valid_to']) && $date > $entry['valid_to']) {
+            return false;
+        }
+
+        return true;
+    }
+
+    /**
+     * ช่วงอำนาจเป็นข้อความ เช่น "1 ตุลาคม 2569 ถึง 31 ธันวาคม 2569" ว่าง = ไม่จำกัด
+     *
+     * @param array $entry
+     *
+     * @return string
+     */
+    public static function periodText($entry)
+    {
+        $from = empty($entry['valid_from']) ? '' : Forms::thaiDate($entry['valid_from']);
+        $to = empty($entry['valid_to']) ? '' : Forms::thaiDate($entry['valid_to']);
+        if ($from !== '' && $to !== '') {
+            return $from.' ถึง '.$to;
+        }
+        if ($from !== '') {
+            return 'ตั้งแต่ '.$from;
+        }
+
+        return $to === '' ? '' : 'ถึง '.$to;
+    }
+
+    /**
+     * เทียบผู้ลงนามในหนังสือกับรายชื่อผู้ลงนามของหน่วยงาน แล้วเตือนเมื่อวันที่หนังสืออยู่นอกช่วงอำนาจ
+     * ตรวจเฉพาะชื่อที่อยู่ในรายชื่อ ชื่อที่พิมพ์เองไม่มีข้อมูลช่วงอำนาจให้เทียบ
+     * ถ้าชื่อเดียวกันมีหลายรายการ (เช่น ตำแหน่งจริงและช่วงรักษาราชการแทน) ใช้รายการที่ตำแหน่งตรงกับในหนังสือก่อน
+     *
+     * @param string $type
+     * @param array $data
+     * @param array|null $signers null = อ่านจากฐานข้อมูล
+     *
+     * @return array คำเตือนแบบเดียวกับ Forms::validate
+     */
+    public static function authorityWarnings($type, $data, $signers = null)
+    {
+        if ($type === 'minutes' || empty($data['signer_name']) || !is_string($data['signer_name'])) {
+            return [];
+        }
+        $signers = $signers === null ? self::entries('signer') : $signers;
+        $name = self::compact($data['signer_name']);
+        $position = self::compact(isset($data['signer_position']) && is_string($data['signer_position']) ? $data['signer_position'] : '');
+        $named = [];
+        foreach ($signers as $entry) {
+            if (self::compact($entry['name']) === $name) {
+                $named[] = $entry;
+            }
+        }
+        if (empty($named)) {
+            return [];
+        }
+        $samePosition = array_values(array_filter($named, function ($entry) use ($position) {
+            return self::compact($entry['lines']) === $position;
+        }));
+        $candidates = empty($samePosition) ? $named : $samePosition;
+        $dated = isset($data['doc_date']) && Forms::isDate($data['doc_date']);
+        $date = $dated ? $data['doc_date'] : date('Y-m-d');
+        foreach ($candidates as $entry) {
+            if (self::activeOn($entry, $date)) {
+                return [];
+            }
+        }
+        $entry = $candidates[0];
+        $when = $dated ? 'วันที่ของหนังสือ ('.Forms::thaiDate($date).')' : 'วันนี้ ('.Forms::thaiDate($date).')';
+
+        return [[
+            'field' => 'signer_name',
+            'message' => $data['signer_name'].' มีอำนาจลงนามในตำแหน่งนี้'.(self::periodText($entry) === '' ? '' : ' '.self::periodText($entry)).' '.$when.'อยู่นอกช่วงนี้ กรุณาตรวจผู้ลงนาม'
+        ]];
+    }
+
+    /**
+     * @param string $text
+     *
+     * @return string
+     */
+    private static function compact($text)
+    {
+        return preg_replace('/[\s()]+/u', '', (string) $text);
     }
 }

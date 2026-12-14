@@ -292,7 +292,7 @@ class Model
             } else {
                 $runs = [self::t('ทั้งนี้ ตั้งแต่บัดนี้เป็นต้นไป')];
             }
-            $blocks[] = self::p($runs, ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 6, 'align' => 'thaiDistribute']);
+            $blocks[] = self::p($runs, ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 6, 'align' => 'thaiDistribute', 'keepNext' => true]);
         }
 
         $date = Forms::thaiDate($d['doc_date'], true);
@@ -348,8 +348,6 @@ class Model
         $blocks[] = self::p([self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่หนังสือ')]);
         $blocks[] = self::p([self::t('ถึง '), self::value($d, 'recipient', 'ผู้รับ')], ['before' => 6]);
         $blocks = array_merge($blocks, self::body($d, ['body']));
-        $last = count($blocks) - 1;
-        $blocks[$last]['keepNext'] = true;
         $blocks[] = self::p([self::value($d, 'agency', 'ส่วนราชการที่ส่งหนังสือออก')], [
             'ind' => ['left' => self::CENTER_COLUMN],
             'before' => 24,
@@ -471,7 +469,6 @@ class Model
         $body = self::body($d, ['body']);
         $body[0]['before'] = 12;
         $blocks = array_merge($blocks, $body);
-        $blocks[count($blocks) - 1]['keepNext'] = true;
         $blocks[] = self::p([self::value($d, 'issuer', 'ส่วนราชการที่ออก'.$word)], [
             'align' => 'center',
             'ind' => ['left' => 20],
@@ -611,7 +608,6 @@ class Model
             $blocks[] = self::label('เรื่อง', self::LABEL_COLUMN, [self::t($d['subject'])], 6);
         }
         $blocks = array_merge($blocks, self::body($d, ['body']));
-        $blocks[count($blocks) - 1]['keepNext'] = true;
         $blocks = array_merge($blocks, self::signature($d));
         $blocks[count($blocks) - 1]['keepNext'] = true;
         $blocks[] = self::p([self::date($d, 'doc_date')], ['align' => 'center', 'ind' => ['left' => 20]]);
@@ -703,6 +699,9 @@ class Model
         if (empty($blocks)) {
             $blocks[] = self::p([self::hole('เนื้อหา')], ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 6]);
         }
+        // ย่อหน้าสุดท้ายไปกับส่วนที่ตามมา (คำลงท้าย วันที่ หรือกลุ่มลงนาม)
+        // กันไม่ให้กลุ่มลงนามขึ้นหน้าใหม่โดยไม่มีเนื้อหาติดไปด้วย
+        $blocks[count($blocks) - 1]['keepNext'] = true;
 
         return $blocks;
     }

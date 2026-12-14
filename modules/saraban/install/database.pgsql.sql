@@ -26,6 +26,8 @@ CREATE TABLE "{prefix}_saraban_directory" (
   "position" text DEFAULT NULL,
   "acting" varchar(30) NOT NULL DEFAULT '',
   "acting_for" varchar(255) NOT NULL DEFAULT '',
+  "valid_from" date DEFAULT NULL,
+  "valid_to" date DEFAULT NULL,
   "salutation" varchar(100) NOT NULL DEFAULT '',
   "sort" integer NOT NULL DEFAULT 0,
   "created_at" timestamp(0) NOT NULL,

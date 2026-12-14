@@ -153,7 +153,7 @@ class Controller extends ApiController
             if ($result['status'] === 'saved') {
                 \Index\Log\Model::add($result['id'], 'saraban', $id === 0 ? 'Create' : 'Save', 'บันทึกหนังสือ: '.mb_substr($data['subject'] ?? '', 0, 100), $login->id);
             }
-            $check = Forms::validate($type, $data);
+            $check = self::check($type, $data);
             $result['errors'] = $check['errors'];
             $result['warnings'] = $check['warnings'];
             $message = $result['status'] === 'conflict'
@@ -189,13 +189,52 @@ class Controller extends ApiController
             if ($type === null) {
                 return $this->errorResponse('ไม่รู้จักแบบหนังสือนี้', 400);
             }
-            $check = Forms::validate($type, $data);
+            $check = self::check($type, $data);
 
             return $this->noStore($this->successResponse([
                 'layout' => \Saraban\Layout\Model::build($type, $data),
                 'errors' => $check['errors'],
                 'warnings' => $check['warnings']
             ]));
+        } catch (\Throwable $e) {
+            return $this->handleException($e);
+        }
+    }
+
+    /**
+     * POST — ตรวจการจัดหน้าจาก PDF จริง (จำนวนหน้า กลุ่มลงนามอยู่โดด ๆ ส่วนติดต่อแยกหน้า)
+     * รับข้อมูลแบบเดียวกับ preview จึงตรวจร่างที่ยังไม่บันทึกได้
+     *
+     * @param Request $request
+     *
+     * @return \Kotchasan\Http\Response
+     */
+    public function pages(Request $request)
+    {
+        try {
+            ApiController::validateMethod($request, 'POST');
+            $this->validateCsrfToken($request);
+            $login = $this->authenticateRequest($request);
+            if (!$login) {
+                return $this->errorResponse('Unauthorized', 401);
+            }
+            if (!Init::canUse($login)) {
+                return $this->errorResponse('ไม่มีสิทธิ์ใช้งานระบบสารบรรณ', 403);
+            }
+            list($type, $data) = self::readInput($request);
+            if ($type === null) {
+                return $this->errorResponse('ไม่รู้จักแบบหนังสือนี้', 400);
+            }
+            $layout = \Saraban\Layout\Model::build($type, $data);
+            $docx = \Saraban\Docx\Model::render($layout, ['title' => Forms::title($data), 'author' => ''], \Saraban\Assets\Model::garudaPath());
+            try {
+                $pdf = \Saraban\Pdf\Model::convert($docx);
+            } catch (\RuntimeException $e) {
+                return $this->errorResponse($e->getMessage(), 503);
+            }
+            $result = \Saraban\Pages\Model::analyze($type, $data, \Saraban\Pdf\Model::pageCount($pdf), \Saraban\Pdf\Model::pageTexts($pdf));
+
+            return $this->noStore($this->successResponse($result));
         } catch (\Throwable $e) {
             return $this->handleException($e);
         }
@@ -314,6 +353,22 @@ class Controller extends ApiController
         $data = is_array($body) && isset($body['data']) && is_array($body['data']) ? $body['data'] : [];
 
         return [$type, Forms::sanitize($type, $data)];
+    }
+
+    /**
+     * ตรวจรูปแบบ (Forms::validate) และช่วงอำนาจผู้ลงนามจากรายชื่อของหน่วยงาน
+     *
+     * @param string $type
+     * @param array $data
+     *
+     * @return array ['errors' => [], 'warnings' => []]
+     */
+    public static function check($type, $data)
+    {
+        $check = Forms::validate($type, $data);
+        $check['warnings'] = array_merge($check['warnings'], \Saraban\Org\Model::authorityWarnings($type, $data));
+
+        return $check;
     }
 
     /**
