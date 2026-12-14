@@ -2,7 +2,7 @@
 -- modules/saraban/install/database.sql — ตารางของโมดูลสารบรรณ (เฟส 1)
 --
 -- saraban_document : หนังสือที่ผู้ใช้จัดทำ หนึ่งแถวต่อหนึ่งฉบับ
---   doc_type      ชนิดแบบ external | internal | order | announcement
+--   doc_type      ชนิดแบบ ชื่อแบบใน models/forms.php เช่น external, minutes
 --   form_version  รุ่นแบบที่ใช้จัดหน้า (ฉบับเดิมเปิดด้วยรุ่นเดิมเสมอ ไม่ปรับตามแบบใหม่เอง)
 --   content       ข้อมูลที่กรอก (JSON) — ชื่อเรื่อง เลขที่ และวันที่คัดลอกออกมาไว้ค้นหา
 --   revision      รุ่นข้อมูล เพิ่มทีละ 1 ทุกครั้งที่บันทึก ใช้กันการบันทึกทับจากสองหน้าต่าง

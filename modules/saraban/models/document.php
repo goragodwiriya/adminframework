@@ -111,7 +111,7 @@ class Model extends \Kotchasan\Model
         $form = Forms::get($type);
         $now = date('Y-m-d H:i:s');
         $row = [
-            'title' => mb_substr(isset($data['subject']) ? $data['subject'] : '', 0, 255),
+            'title' => mb_substr(\Saraban\Forms\Model::title($data), 0, 255),
             'doc_no' => mb_substr(isset($data['doc_no']) ? $data['doc_no'] : '', 0, 100),
             'doc_date' => !empty($data['doc_date']) ? $data['doc_date'] : null,
             'content' => json_encode($data, JSON_UNESCAPED_UNICODE),
