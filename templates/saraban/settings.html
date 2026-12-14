@@ -30,12 +30,12 @@
     </section>
     <section class="saraban-panel">
       <h2>ตราครุฑ</h2>
-      <p>อัปโหลดภาพครุฑตามแบบที่ราชการกำหนด เป็น PNG พื้นโปร่งใส (หรือ JPG) สูงอย่างน้อย 350 พิกเซล ไม่เกิน 2 MB ระบบย่อขนาดในหนังสือให้เอง (สูง 3 ซม. ในหนังสือภายนอก คำสั่ง ประกาศ และ 1.5 ซม. ในบันทึกข้อความ)</p>
+      <p>ระบบมีภาพครุฑมาให้แล้ว ถ้าหน่วยงานมีภาพของตัวเอง อัปโหลดเป็น PNG พื้นโปร่งใส (หรือ JPG) สูงอย่างน้อย 350 พิกเซล ไม่เกิน 2 MB ระบบย่อขนาดในหนังสือให้เอง (สูง 3 ซม. ในหนังสือภายนอก คำสั่ง ประกาศ และ 1.5 ซม. ในบันทึกข้อความ)</p>
       <div class="saraban-garuda" data-ref="garuda"></div>
       <div class="saraban-upload">
         <input type="file" accept="image/png,image/jpeg" data-ref="file" aria-label="เลือกไฟล์ภาพครุฑ">
         <button type="button" class="btn btn-primary icon-upload" data-ref="upload">อัปโหลด</button>
-        <button type="button" class="btn btn-danger icon-delete" data-ref="remove" hidden>ลบตราครุฑ</button>
+        <button type="button" class="btn btn-danger icon-delete" data-ref="remove" hidden>ลบภาพที่อัปโหลด</button>
       </div>
       <p class="saraban-error" data-ref="error" hidden></p>
     </section>
@@ -46,6 +46,20 @@
         <dt>ฟอนต์ที่ใช้ใน PDF</dt><dd data-ref="font">—</dd>
       </dl>
       <ul class="saraban-notices" data-ref="messages" hidden></ul>
+    </section>
+    <section class="saraban-panel saraban-ai-settings">
+      <h2>ผู้ช่วยงานเขียน (AI)</h2>
+      <p>ใช้ตัวเชื่อม AI ที่ตั้งไว้ในหน้า ตั้งค่า → AI ของระบบ ปิดไว้จนกว่าผู้ดูแลจะเปิด ผู้ช่วยเสนอข้อความให้ผู้ใช้เลือกรับเท่านั้น ไม่ออกเลข ไม่ส่ง ไม่ลงนาม และไม่อนุมัติ</p>
+      <dl class="saraban-status">
+        <dt>ตัวเชื่อม AI</dt><dd data-ref="aiConnector">—</dd>
+      </dl>
+      <label class="saraban-check"><input type="checkbox" data-ref="aiEnabled"> <span>เปิดผู้ช่วยงานเขียน</span></label>
+      <label class="saraban-check"><input type="checkbox" data-ref="aiAll"> <span>ทุกแผนก</span></label>
+      <fieldset class="saraban-ai-departments" data-ref="aiDepartments"><legend>เปิดให้แผนก</legend></fieldset>
+      <label class="saraban-check"><input type="checkbox" data-ref="aiExternal"> <span>อนุญาตให้ส่งข้อมูลไปบริการ AI ภายนอกหน่วยงาน (หนังสือชั้นจำกัดยังส่งออกไม่ได้ ข้อมูลส่วนบุคคลถูกปกปิดก่อนส่ง)</span></label>
+      <div class="saraban-actions">
+        <button type="button" class="btn btn-primary icon-save" data-ref="aiSave">บันทึก</button>
+      </div>
     </section>
   </div>
 </div>

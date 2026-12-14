@@ -8,7 +8,7 @@
  * - LibreOffice ฝังตัวอักษร (เฉพาะตัวที่ใช้) และภาพลงใน PDF เอง
  * - ทุกครั้งที่แปลงใช้โฟลเดอร์ชั่วคราวใหม่นอกเว็บ (sys_get_temp_dir) รวมโปรไฟล์ของ
  *   LibreOffice ด้วย คำขอที่มาพร้อมกันจึงไม่ชนกัน และลบทิ้งทั้งหมดเมื่อเสร็จหรือผิดพลาด
- * - ตัวอักษร: ถ้าเครื่องไม่มี TH SarabunPSK แต่มีไฟล์ฟอนต์ใน datas/saraban/fonts/
+ * - ตัวอักษร: ใช้ TH Sarabun PSK ที่มากับโมดูล (modules/saraban/assets/) หรือไฟล์ฟอนต์ใน datas/saraban/fonts/
  *   ระบบให้ LibreOffice ใช้ฟอนต์จากโฟลเดอร์นั้น ถ้าไม่มีทั้งคู่จะใช้ฟอนต์แทน
  *   (เช่น Laksaman ซึ่งขนาดตัวอักษรเท่า TH SarabunPSK) และแจ้งเตือนผู้ใช้
  *
@@ -329,7 +329,7 @@ class Model
             $compatible = preg_match('/Laksaman|Sarabun/i', $family) === 1;
             $result['message'] = 'เซิร์ฟเวอร์ไม่มีฟอนต์ TH SarabunPSK PDF จะใช้ฟอนต์ '.($family === '' ? 'อื่น' : $family).' แทน'
                 .($compatible ? ' (ขนาดตัวอักษรเท่ากัน แต่หน้าตาต่างเล็กน้อย)' : ' ซึ่งขนาดไม่เท่ากัน การตัดบรรทัดอาจต่างจาก Word')
-                .' วางไฟล์ฟอนต์ไว้ที่ datas/saraban/fonts/ เพื่อใช้ฟอนต์จริง';
+                .' ตรวจว่ามีไฟล์ modules/saraban/assets/Regular.ttf และ Bold.ttf';
         }
 
         return $result;
@@ -344,13 +344,19 @@ class Model
      */
     private static function fontsConf($dir)
     {
-        $fonts = self::fontDir();
-        if (!is_dir($fonts) || empty(glob($fonts.'*.{ttf,TTF,otf,OTF}', GLOB_BRACE))) {
+        // ฟอนต์ที่มากับโมดูล (modules/saraban/assets/) และฟอนต์ที่ผู้ดูแลวางเพิ่ม (datas/saraban/fonts/)
+        $dirs = '';
+        foreach ([\Saraban\Assets\Model::bundledDir(), self::fontDir()] as $fonts) {
+            if (is_dir($fonts) && !empty(glob($fonts.'*.{ttf,TTF,otf,OTF}', GLOB_BRACE))) {
+                $dirs .= '<dir>'.htmlspecialchars(rtrim(realpath($fonts), '/'), ENT_XML1).'</dir>';
+            }
+        }
+        if ($dirs === '') {
             return null;
         }
         $xml = '<?xml version="1.0"?><!DOCTYPE fontconfig SYSTEM "fonts.dtd"><fontconfig>'
             .'<include ignore_missing="yes">/etc/fonts/fonts.conf</include>'
-            .'<dir>'.htmlspecialchars(rtrim(realpath($fonts), '/'), ENT_XML1).'</dir>'
+            .$dirs
             .'<cachedir>'.htmlspecialchars($dir.'/fccache', ENT_XML1).'</cachedir>'
             .'</fontconfig>';
         file_put_contents($dir.'/fonts.conf', $xml);

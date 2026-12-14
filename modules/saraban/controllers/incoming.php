@@ -236,7 +236,8 @@ class Controller extends ApiController
             'can_close' => $open && ($clerk || $item['assigned_to'] === (int) $login->id),
             'can_cancel' => $clerk && $item['status'] !== 'cancelled',
             'can_attach' => $open && ($clerk || $item['assigned_to'] === (int) $login->id),
-            'assignees' => $clerk && $open ? Model::assignees($login) : []
+            'assignees' => $clerk && $open ? Model::assignees($login) : [],
+            'ai' => ($clerk || $item['assigned_to'] === (int) $login->id) ? \Saraban\Ai\Model::status($login) : ['available' => false, 'reason' => '']
         ];
     }
 

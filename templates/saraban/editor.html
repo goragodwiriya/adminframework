@@ -46,6 +46,43 @@
       <button type="button" class="btn" data-ref="applyTemplate">ใส่ข้อความจากต้นแบบ</button>
       <a class="saraban-more" href="/saraban-templates">คลังต้นแบบ</a>
     </div>
+    <details class="saraban-panel saraban-ai" data-ref="aiPanel" hidden>
+      <summary>ผู้ช่วยงานเขียน <span class="saraban-hint" data-ref="aiProvider"></span></summary>
+      <p class="saraban-hint">ผู้ช่วยเสนอข้อความเท่านั้น คุณเลือกรับทีละช่องและย้อนกลับได้ ผู้ช่วยไม่ออกเลข ไม่ส่ง ไม่ลงนาม และไม่อนุมัติ ตรวจข้อเท็จจริง ตัวเลข วันที่ และข้อกฎหมายทุกครั้ง</p>
+      <div class="saraban-ai-form">
+        <div class="saraban-field">
+          <label for="saraban-ai-task">ให้ช่วย</label>
+          <select id="saraban-ai-task" data-ref="aiTask"></select>
+        </div>
+        <div class="saraban-field" data-ref="aiFieldWrap" hidden>
+          <label for="saraban-ai-field">ช่องที่ต้องการให้ตรวจ</label>
+          <select id="saraban-ai-field" data-ref="aiField"></select>
+        </div>
+        <div class="saraban-field" data-ref="aiPurposeWrap">
+          <label for="saraban-ai-purpose">จุดประสงค์ของหนังสือ</label>
+          <textarea id="saraban-ai-purpose" rows="3" maxlength="2000" data-ref="aiPurpose" placeholder="เช่น ขอเชิญผู้แทนหน่วยงานเข้าร่วมประชุมคณะทำงาน วันที่ ... เวลา ... ณ ห้อง ..."></textarea>
+          <small class="saraban-hint">ใส่ข้อเท็จจริงที่รู้ เช่น วัน เวลา สถานที่ จำนวน ผู้ช่วยจะไม่เดาข้อมูลที่ไม่มี</small>
+        </div>
+        <div class="saraban-actions">
+          <button type="button" class="btn icon-search" data-ref="aiPrepare">ดูข้อมูลที่จะส่ง</button>
+        </div>
+      </div>
+      <div class="saraban-ai-confirm" data-ref="aiConfirm" hidden>
+        <h3>ข้อมูลที่จะส่งให้ผู้ช่วย</h3>
+        <ul class="saraban-ai-facts" data-ref="aiFacts"></ul>
+        <ul class="saraban-ai-warnings" data-ref="aiPrepWarnings" hidden></ul>
+        <pre class="saraban-ai-preview" data-ref="aiPreview"></pre>
+        <div class="saraban-actions">
+          <button type="button" class="btn btn-primary icon-send" data-ref="aiRun">ยืนยันส่ง</button>
+          <button type="button" class="btn" data-ref="aiCancel">ยกเลิก</button>
+        </div>
+      </div>
+      <div class="saraban-ai-result" data-ref="aiResult" hidden>
+        <ul class="saraban-ai-warnings" data-ref="aiWarnings" hidden></ul>
+        <div data-ref="aiQuestions" hidden></div>
+        <div data-ref="aiSuggestions"></div>
+      </div>
+    </details>
     <div class="saraban-panel saraban-template-save" data-ref="templateForm" hidden>
       <h2>บันทึกเป็นต้นแบบ</h2>
       <p>เก็บเฉพาะเรื่องและเนื้อความ ไม่เก็บเลขที่ วันที่ ผู้รับ ผู้ลงนาม และข้อมูลหน่วยงาน</p>

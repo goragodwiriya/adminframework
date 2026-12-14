@@ -1,7 +1,7 @@
 /**
  * modules/saraban/admin.js
  *
- * ระบบสารบรรณ (เฟส 1–3: เอกสารส่วนตัว ทะเบียนเลข และสารบรรณองค์กร)
+ * ระบบสารบรรณ (เฟส 1–4: เอกสารส่วนตัว ทะเบียนเลข สารบรรณองค์กร และผู้ช่วยงานเขียน)
  *
  * - route ของโมดูล
  * - sarabanOverview / sarabanChooser : หน้าเอกสารของฉัน และหน้าเลือกแบบ
@@ -14,6 +14,8 @@
  * - sarabanCase     : แฟ้มหนังสือ — ขั้นตอน ปุ่มคำสั่งที่เซิร์ฟเวอร์อนุญาต ไฟล์ การส่ง ประวัติ
  * - sarabanIncoming : ทะเบียนรับ — ลงรับ เตือนรับซ้ำ มอบหมาย ปิดงาน ยกเลิกเลขรับ
  * - sarabanArchive  : ทะเบียนส่งและคลัง
+ * - ผู้ช่วยงานเขียน: แผงในหน้าร่าง (ร่าง ปรับภาษา ตรวจคำ ร่างตอบ) และในหนังสือรับ (สรุป)
+ *                     ดูข้อมูลที่จะส่งและยืนยันก่อนทุกครั้ง รับข้อเสนอทีละช่องและย้อนกลับได้
  *
  * ข้อความที่ผู้ใช้พิมพ์ไม่เคยผ่าน innerHTML — ใส่ด้วย textContent ทุกจุด
  */
@@ -1329,6 +1331,181 @@ window.sarabanEditor = function (element) {
     RouterManager.navigate('/saraban-case?id=' + state.id);
   });
 
+  /* ----- ผู้ช่วยงานเขียน (เฟส 4) ----- */
+
+  // ทุกครั้งต้องดูข้อความที่จะส่งและกดยืนยันก่อน คำตอบเป็นข้อเสนอรายช่องที่ผู้ใช้เลือกรับเองและย้อนกลับได้
+  const ai = {status: null, request: null, prepared: null, incomingId: Number(query.get('incoming') || 0), applied: {}};
+
+  const aiTasks = () => {
+    const tasks = (ai.status.tasks || []).filter((task) => task.value !== 'summarize' && (task.value !== 'reply' || ai.incomingId > 0));
+    return tasks;
+  };
+
+  const aiWritableFields = () => {
+    const writable = ai.status.writable || [];
+    const result = [];
+    (state.form.fields || []).forEach((group) => (group.fields || []).forEach((def) => {
+      if (writable.includes(def.name) && (def.kind === 'text' || def.kind === 'textarea')) result.push(def);
+    }));
+    return result;
+  };
+
+  const aiReset = () => {
+    ai.prepared = null;
+    ai.request = null;
+    refs.aiConfirm.hidden = true;
+  };
+
+  const aiSyncForm = () => {
+    const task = refs.aiTask.value;
+    refs.aiFieldWrap.hidden = !(task === 'polish' || task === 'spell');
+    refs.aiPurposeWrap.hidden = task !== 'draft';
+    aiReset();
+  };
+
+  const aiList = (host, items, className) => {
+    host.replaceChildren(...items.map((text) => sarabanEl('li', className || '', text)));
+    host.hidden = items.length === 0;
+  };
+
+  const setupAi = (status) => {
+    ai.status = status || {available: false};
+    refs.aiPanel.hidden = !ai.status.available;
+    if (!ai.status.available) return;
+    refs.aiProvider.textContent = '(' + ai.status.provider_label + (ai.status.local ? ', ประมวลผลในหน่วยงาน' : ', บริการภายนอก') + ')';
+    refs.aiTask.replaceChildren(...aiTasks().map((task) => {
+      const option = sarabanEl('option', '', task.text);
+      option.value = task.value;
+      return option;
+    }));
+    refs.aiField.replaceChildren(...aiWritableFields().map((def) => {
+      const option = sarabanEl('option', '', def.label);
+      option.value = def.name;
+      return option;
+    }));
+    if (ai.incomingId > 0) {
+      refs.aiTask.value = 'reply';
+      refs.aiPanel.open = true;
+    }
+    aiSyncForm();
+  };
+
+  refs.aiTask.addEventListener('change', aiSyncForm);
+  refs.aiField.addEventListener('change', aiReset);
+  refs.aiPurpose.addEventListener('input', aiReset);
+
+  refs.aiPrepare.addEventListener('click', async () => {
+    const task = refs.aiTask.value;
+    // เก็บสิ่งที่ส่งไว้ทั้งชุด ตอนยืนยันส่งชุดเดิมทุกตัวอักษร ระบบจึงตรวจได้ว่าตรงกับที่ผู้ใช้เห็น
+    const request = {task, type: state.type, document_id: state.id || 0, data: JSON.parse(JSON.stringify(state.data))};
+    if (task === 'draft') request.purpose = refs.aiPurpose.value;
+    if (task === 'polish' || task === 'spell') request.field = refs.aiField.value;
+    if (task === 'reply') request.incoming_id = ai.incomingId;
+    refs.aiPrepare.disabled = true;
+    const result = await sarabanPost('api/saraban/ai/prepare', request);
+    refs.aiPrepare.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'เตรียมข้อมูลไม่สำเร็จ');
+      return;
+    }
+    const data = result.data;
+    ai.request = request;
+    ai.prepared = data;
+    const facts = [
+      'ส่งให้: ' + data.provider_label + (data.local ? ' (ประมวลผลในหน่วยงาน)' : ' (บริการภายนอก ข้อมูลออกนอกหน่วยงาน)'),
+      'ความยาว ' + data.chars.toLocaleString('th-TH') + ' ตัวอักษร ยืนยันได้ภายใน ' + Math.round(data.expires_in / 60) + ' นาที'
+    ];
+    if (data.redactions.length) {
+      facts.push('ปกปิดก่อนส่ง: ' + data.redactions.map((item) => item.kind + ' ' + item.count + ' รายการ').join(', ') + ' ระบบใส่ค่าเดิมคืนในคำตอบให้');
+    }
+    if (data.fields.length) facts.push('ผู้ช่วยเสนอได้เฉพาะช่อง: ' + data.fields.map((item) => item.label).join(', '));
+    aiList(refs.aiFacts, facts);
+    aiList(refs.aiPrepWarnings, [...data.warnings, ...data.notes]);
+    refs.aiPreview.textContent = data.preview;
+    refs.aiConfirm.hidden = false;
+    refs.aiRun.disabled = false;
+    refs.aiConfirm.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+  });
+
+  refs.aiCancel.addEventListener('click', aiReset);
+
+  refs.aiRun.addEventListener('click', async () => {
+    if (!ai.prepared || !ai.request) return;
+    refs.aiRun.disabled = true;
+    refs.aiRun.textContent = 'กำลังรอผู้ช่วย…';
+    const result = await sarabanPost('api/saraban/ai/run', Object.assign({token: ai.prepared.token}, ai.request));
+    refs.aiRun.textContent = 'ยืนยันส่ง';
+    refs.aiRun.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'ผู้ช่วยทำงานไม่สำเร็จ');
+      return;
+    }
+    refs.aiConfirm.hidden = true;
+    ai.prepared = null;
+    renderAiResult(result.data);
+  });
+
+  const renderAiResult = (data) => {
+    refs.aiResult.hidden = false;
+    aiList(refs.aiWarnings, data.warnings || [], 'saraban-ai-warning');
+    const asks = [...(data.questions || []), ...(data.changes || []).map((text) => 'แก้คำ: ' + text)];
+    if (asks.length) {
+      const list = sarabanEl('ul');
+      asks.forEach((text) => list.appendChild(sarabanEl('li', '', text)));
+      refs.aiQuestions.replaceChildren(sarabanEl('strong', '', 'ตรวจหรือเติมเอง'), list);
+    }
+    refs.aiQuestions.hidden = asks.length === 0;
+    if (!data.suggestions.length) {
+      refs.aiSuggestions.replaceChildren(sarabanEl('p', 'saraban-empty', 'ไม่มีข้อความที่เสนอให้เปลี่ยน'));
+      return;
+    }
+    refs.aiSuggestions.replaceChildren(...data.suggestions.map((item) => {
+      const box = sarabanEl('section', 'saraban-ai-suggestion');
+      box.appendChild(sarabanEl('h4', '', item.label));
+      const compare = sarabanEl('div', 'saraban-ai-compare');
+      const before = sarabanEl('div', 'saraban-ai-before');
+      before.appendChild(sarabanEl('small', '', 'ข้อความเดิม'));
+      before.appendChild(sarabanEl('pre', '', item.before || '(ว่าง)'));
+      const after = sarabanEl('div', 'saraban-ai-after');
+      after.appendChild(sarabanEl('small', '', 'ข้อความที่เสนอ'));
+      after.appendChild(sarabanEl('pre', '', item.after));
+      compare.append(before, after);
+      box.appendChild(compare);
+      const apply = sarabanEl('button', 'btn btn-primary icon-valid', 'ใช้ข้อความนี้');
+      apply.type = 'button';
+      const undo = sarabanEl('button', 'btn icon-undo', 'ย้อนกลับ');
+      undo.type = 'button';
+      undo.hidden = true;
+      apply.addEventListener('click', () => {
+        // เก็บค่าก่อนรับ เพื่อย้อนกลับเป็นค่าที่อยู่ในช่องจริง ณ ตอนกด (อาจแก้ไปหลังส่งให้ผู้ช่วยแล้ว)
+        ai.applied[item.field] = state.data[item.field];
+        state.data[item.field] = item.after;
+        buildForm();
+        attachDirectory();
+        changed();
+        apply.hidden = true;
+        undo.hidden = false;
+        box.classList.add('applied');
+      });
+      undo.addEventListener('click', () => {
+        if (Object.prototype.hasOwnProperty.call(ai.applied, item.field)) {
+          state.data[item.field] = ai.applied[item.field];
+          delete ai.applied[item.field];
+          buildForm();
+          attachDirectory();
+          changed();
+        }
+        apply.hidden = false;
+        undo.hidden = true;
+        box.classList.remove('applied');
+      });
+      const actions = sarabanEl('div', 'saraban-actions');
+      actions.append(apply, undo);
+      box.appendChild(actions);
+      return box;
+    }));
+  };
+
   /* ----- โหลด ----- */
 
   const params = query.get('id') ? {id: query.get('id')} : {type: query.get('type') || '', template: query.get('template') || ''};
@@ -1380,6 +1557,7 @@ window.sarabanEditor = function (element) {
     buildForm();
     attachDirectory();
     loadTemplates();
+    setupAi(result.data.ai);
     setBusy(false);
     setState(doc.id ? 'บันทึกล่าสุด ' + doc.updated_at : 'ยังไม่ได้บันทึก', doc.id ? 'success' : '');
     requestPreview();
@@ -1406,7 +1584,9 @@ window.sarabanSettings = function (element) {
       const img = document.createElement('img');
       img.src = data.garuda.url;
       img.alt = 'ตราครุฑที่ใช้อยู่';
-      refs.garuda.replaceChildren(img);
+      refs.garuda.replaceChildren(img, sarabanEl('small', 'saraban-hint', data.garuda.uploaded
+        ? 'ภาพที่อัปโหลดไว้ ลบแล้วระบบจะกลับไปใช้ภาพที่มากับระบบ'
+        : 'ภาพที่มากับระบบ อัปโหลดภาพของหน่วยงานเพื่อใช้แทนได้'));
     } else {
       refs.garuda.replaceChildren(sarabanEl('p', 'saraban-garuda-missing', 'ยังไม่ได้ตั้งตราครุฑ'));
     }
@@ -1433,6 +1613,53 @@ window.sarabanSettings = function (element) {
   };
 
   sarabanGet('api/saraban/settings').then((result) => handle(result));
+
+  // ผู้ช่วยงานเขียน (เฟส 4)
+  const renderAi = (data) => {
+    const settings = data.settings;
+    refs.aiConnector.textContent = data.connector.enabled
+      ? data.connector.label + (data.connector.local ? ' (ประมวลผลในหน่วยงาน)' : ' (บริการภายนอก)')
+      : 'ยังไม่ได้เปิดตัวเชื่อม AI ของระบบ';
+    refs.aiEnabled.checked = settings.enabled;
+    refs.aiAll.checked = settings.all_departments;
+    refs.aiExternal.checked = settings.allow_external;
+    const legend = refs.aiDepartments.querySelector('legend');
+    const boxes = data.departments.map((dept) => {
+      const label = sarabanEl('label', 'saraban-check');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.value = String(dept.value);
+      input.checked = settings.departments.includes(String(dept.value));
+      label.append(input, sarabanEl('span', '', ' ' + dept.text));
+      return label;
+    });
+    refs.aiDepartments.replaceChildren(legend, ...(boxes.length ? boxes : [sarabanEl('p', 'saraban-hint', 'ยังไม่มีแผนกในระบบ')]));
+    refs.aiDepartments.disabled = settings.all_departments;
+  };
+  refs.aiAll.addEventListener('change', () => {
+    refs.aiDepartments.disabled = refs.aiAll.checked;
+  });
+  sarabanGet('api/saraban/ai/settings').then((result) => {
+    if (result.ok && result.data) renderAi(result.data);
+  });
+  refs.aiSave.addEventListener('click', async () => {
+    if (refs.aiExternal.checked && !window.confirm('อนุญาตให้ส่งข้อความของหนังสือไปยังบริการ AI ภายนอกหน่วยงาน? ระบบปกปิดข้อมูลส่วนบุคคลและไม่ส่งหนังสือชั้นจำกัด แต่เนื้อหาอื่นจะออกนอกหน่วยงาน')) return;
+    const departments = Array.from(refs.aiDepartments.querySelectorAll('input:checked')).map((input) => input.value);
+    refs.aiSave.disabled = true;
+    const result = await sarabanPost('api/saraban/ai/settings', {
+      enabled: refs.aiEnabled.checked ? 1 : 0,
+      all_departments: refs.aiAll.checked ? 1 : 0,
+      allow_external: refs.aiExternal.checked ? 1 : 0,
+      departments
+    });
+    refs.aiSave.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'บันทึกไม่สำเร็จ');
+      return;
+    }
+    renderAi(result.data);
+    NotificationManager.success(result.data.status.available || !refs.aiEnabled.checked ? 'บันทึกแล้ว' : 'บันทึกแล้ว แต่ผู้ช่วยยังใช้ไม่ได้: ' + result.data.status.reason);
+  });
 
   refs.upload.addEventListener('click', async () => {
     const file = refs.file.files[0];
@@ -2104,6 +2331,92 @@ window.sarabanCase = function (element) {
 
 /* ----- ทะเบียนรับ ----- */
 
+/**
+ * แผงผู้ช่วยในหนังสือรับ: ดูข้อมูลที่จะส่ง → ยืนยัน → สรุป / ไปร่างหนังสือตอบ
+ *
+ * @param {Object} item หนังสือรับ
+ * @param {Object} status สถานะผู้ช่วยจาก API
+ * @returns {HTMLElement}
+ */
+function sarabanAiIncoming(item, status) {
+  const box = sarabanEl('div', 'saraban-ai');
+  box.appendChild(sarabanEl('p', 'saraban-hint', 'ผู้ช่วยอ่านรายละเอียดและไฟล์ PDF ที่มีข้อความ (ไม่อ่านภาพสแกน) ใช้ '
+    + status.provider_label + (status.local ? ' ประมวลผลในหน่วยงาน' : ' ซึ่งเป็นบริการภายนอก') + ' ตรวจข้อเท็จจริงกับต้นฉบับทุกครั้ง'));
+  const confirm = sarabanEl('div', 'saraban-ai-confirm');
+  confirm.hidden = true;
+  const result = sarabanEl('div', 'saraban-ai-result');
+  result.hidden = true;
+  const request = {task: 'summarize', type: 'external', incoming_id: item.id};
+  let prepared = null;
+
+  const summarize = sarabanEl('button', 'btn icon-search', 'สรุปด้วยผู้ช่วย');
+  summarize.type = 'button';
+  summarize.addEventListener('click', async () => {
+    summarize.disabled = true;
+    const res = await sarabanPost('api/saraban/ai/prepare', request);
+    summarize.disabled = false;
+    if (!res.ok || !res.data) {
+      NotificationManager.error(res.message || 'เตรียมข้อมูลไม่สำเร็จ');
+      return;
+    }
+    prepared = res.data;
+    const facts = sarabanEl('ul', 'saraban-ai-facts');
+    facts.appendChild(sarabanEl('li', '', 'ส่งให้: ' + prepared.provider_label + (prepared.local ? ' (ประมวลผลในหน่วยงาน)' : ' (บริการภายนอก ข้อมูลออกนอกหน่วยงาน)')));
+    if (prepared.redactions.length) {
+      facts.appendChild(sarabanEl('li', '', 'ปกปิดก่อนส่ง: ' + prepared.redactions.map((r) => r.kind + ' ' + r.count + ' รายการ').join(', ')));
+    }
+    const warnings = sarabanEl('ul', 'saraban-ai-warnings');
+    [...prepared.warnings, ...prepared.notes].forEach((text) => warnings.appendChild(sarabanEl('li', 'saraban-ai-warning', text)));
+    warnings.hidden = !warnings.children.length;
+    const preview = sarabanEl('pre', 'saraban-ai-preview', prepared.preview);
+    const run = sarabanEl('button', 'btn btn-primary icon-send', 'ยืนยันส่ง');
+    run.type = 'button';
+    const cancel = sarabanEl('button', 'btn', 'ยกเลิก');
+    cancel.type = 'button';
+    cancel.addEventListener('click', () => {
+      confirm.hidden = true;
+      prepared = null;
+    });
+    run.addEventListener('click', async () => {
+      run.disabled = true;
+      run.textContent = 'กำลังรอผู้ช่วย…';
+      const out = await sarabanPost('api/saraban/ai/run', Object.assign({token: prepared.token}, request));
+      run.disabled = false;
+      run.textContent = 'ยืนยันส่ง';
+      if (!out.ok || !out.data) {
+        NotificationManager.error(out.message || 'ผู้ช่วยทำงานไม่สำเร็จ');
+        return;
+      }
+      confirm.hidden = true;
+      const nodes = [sarabanEl('h4', '', 'สรุปโดยผู้ช่วย (ยังไม่ได้ตรวจ)'), sarabanEl('pre', 'saraban-ai-summary', out.data.summary)];
+      if (out.data.actions.length) {
+        const list = sarabanEl('ul');
+        out.data.actions.forEach((text) => list.appendChild(sarabanEl('li', '', text)));
+        nodes.push(sarabanEl('strong', '', 'สิ่งที่ต้องดำเนินการ'), list);
+      }
+      const warn = sarabanEl('ul', 'saraban-ai-warnings');
+      [...out.data.warnings, ...out.data.questions].forEach((text) => warn.appendChild(sarabanEl('li', 'saraban-ai-warning', text)));
+      if (warn.children.length) nodes.push(warn);
+      result.replaceChildren(...nodes);
+      result.hidden = false;
+    });
+    const actions = sarabanEl('div', 'saraban-actions');
+    actions.append(run, cancel);
+    confirm.replaceChildren(sarabanEl('h4', '', 'ข้อมูลที่จะส่งให้ผู้ช่วย'), facts, warnings, preview, actions);
+    confirm.hidden = false;
+  });
+
+  const draft = sarabanEl('button', 'btn icon-edit', 'ร่างหนังสือตอบด้วยผู้ช่วย');
+  draft.type = 'button';
+  draft.title = 'เปิดหน้าร่างหนังสือภายนอก แล้วให้ผู้ช่วยเสนอข้อความตอบ คุณยืนยันข้อมูลที่จะส่งก่อนทุกครั้ง';
+  draft.addEventListener('click', () => RouterManager.navigate('/saraban-edit?type=external&incoming=' + item.id));
+
+  const row = sarabanEl('div', 'saraban-actions');
+  row.append(summarize, draft);
+  box.append(row, confirm, result);
+  return box;
+}
+
 window.sarabanIncoming = function (element) {
   const refs = sarabanRefs(element);
   const state = {data: null, inputs: {}, key: '', detailId: Number(new URLSearchParams(window.location.search).get('id')) || 0};
@@ -2285,6 +2598,12 @@ window.sarabanIncoming = function (element) {
       const row = sarabanEl('div', 'saraban-actions');
       row.append(input, upload);
       nodes.push(row);
+    }
+
+    // ผู้ช่วยงานเขียน: สรุปหนังสือรับ และเริ่มร่างหนังสือตอบ (เฟส 4)
+    if (detail.ai && detail.ai.available) {
+      nodes.push(sarabanEl('h3', '', 'ผู้ช่วยงานเขียน'));
+      nodes.push(sarabanAiIncoming(item, detail.ai));
     }
 
     // มอบหมาย

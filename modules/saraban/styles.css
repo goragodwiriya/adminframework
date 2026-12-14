@@ -137,6 +137,23 @@
 .saraban-preview-note { color: var(--color-text-muted); font-size: 0.85rem; margin: 0.5rem 0 0; }
 
 /* ----- แผ่นตัวอย่าง A4 (หน่วยจริงเป็น มม./pt แล้วย่อด้วย transform) ----- */
+/* ฟอนต์ TH Sarabun PSK ที่มากับโมดูล (SIL OFL 1.1 ดู assets/FONT-LICENSE.txt)
+   ใช้ฟอนต์ในเครื่องก่อนถ้ามี ไม่มีจึงโหลดจากโมดูล ตัวอย่างบนจอจึงตัดบรรทัดใกล้กับไฟล์จริง */
+@font-face {
+  font-family: "Saraban Document";
+  src: local("TH SarabunPSK"), local("TH Sarabun PSK"), url("assets/Regular.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Saraban Document";
+  src: local("TH SarabunPSK Bold"), local("TH Sarabun PSK Bold"), url("assets/Bold.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+
 .saraban-preview { position: relative; overflow: hidden; }
 .saraban-sheet {
   position: relative;
@@ -145,7 +162,7 @@
   background: #fff;
   color: #000;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
-  font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", "Laksaman", serif;
+  font-family: "Saraban Document", "TH SarabunPSK", "TH Sarabun New", "Sarabun", "Laksaman", serif;
   line-height: 1.72;
 }
 .saraban-p {
@@ -333,3 +350,45 @@
 .saraban-detail-head h2 { margin: 0; font-size: 1.1rem; }
 .saraban-receive h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
 .saraban-empty { color: var(--color-text-muted); }
+
+/* ----- ผู้ช่วยงานเขียน (เฟส 4) ----- */
+.saraban-ai summary { cursor: pointer; font-weight: 600; }
+.saraban-ai-form { display: grid; gap: 0.6rem; margin-top: 0.6rem; }
+.saraban-ai-confirm,
+.saraban-ai-result {
+  margin-top: 0.8rem;
+  padding: 0.8rem;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+}
+.saraban-ai-confirm h3, .saraban-ai-confirm h4 { margin: 0 0 0.4rem; }
+.saraban-ai-facts, .saraban-ai-warnings { margin: 0.4rem 0; padding-left: 1.2rem; }
+.saraban-ai-warning { color: var(--color-warning); }
+.saraban-ai-preview,
+.saraban-ai-summary,
+.saraban-ai-compare pre {
+  margin: 0;
+  max-height: 18rem;
+  overflow: auto;
+  padding: 0.6rem;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: inherit;
+  font-size: 0.9rem;
+  background: var(--color-background, transparent);
+  border: 1px solid var(--color-border);
+  border-radius: 4px;
+}
+.saraban-ai-suggestion { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--color-border); }
+.saraban-ai-suggestion h4 { margin: 0 0 0.4rem; }
+.saraban-ai-suggestion.applied h4::after { content: " ✓ ใช้แล้ว"; color: var(--color-success); font-weight: normal; }
+.saraban-ai-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; }
+.saraban-ai-compare small { display: block; margin-bottom: 0.2rem; color: var(--color-text-muted, inherit); }
+.saraban-ai-before pre { text-decoration: none; opacity: 0.8; }
+.saraban-ai-after pre { border-color: var(--color-primary); }
+.saraban-ai-departments { display: flex; flex-wrap: wrap; gap: 0.3rem 1rem; border: 1px solid var(--color-border); border-radius: 4px; padding: 0.4rem 0.8rem; }
+.saraban-ai-departments[disabled] { opacity: 0.55; }
+@media (max-width: 640px) {
+  .saraban-ai-compare { grid-template-columns: 1fr; }
+}

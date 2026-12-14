@@ -2,9 +2,10 @@
 /**
  * @filesource modules/saraban/models/assets.php
  *
- * ตราครุฑที่ผู้ดูแลอัปโหลด — เก็บไว้ที่ datas/saraban/garuda.png (หรือ .jpg)
+ * ตราครุฑ
+ *   - ภาพที่ผู้ดูแลอัปโหลดเก็บไว้ที่ datas/saraban/garuda.png (หรือ .jpg) และใช้ก่อน
+ *   - ถ้ายังไม่ได้อัปโหลด ใช้ภาพที่มากับโมดูลที่ modules/saraban/assets/garuda.png
  *
- * ระบบไม่แจกภาพครุฑมาให้ เพราะหน่วยงานต้องใช้ภาพตามแบบที่ราชการกำหนด
  * ภาพเก็บเป็นไฟล์ต้นฉบับ (ไม่ย่อ/ไม่แปลง) เพื่อให้พื้นโปร่งใสของ PNG คงอยู่และคมชัดเมื่อพิมพ์
  *
  * @copyright 2026 Goragod.com
@@ -32,11 +33,21 @@ class Model
     }
 
     /**
-     * พาธภาพครุฑที่ใช้อยู่ (null = ยังไม่ได้ตั้ง)
+     * โฟลเดอร์ไฟล์ที่มากับโมดูล (ฟอนต์ TH Sarabun PSK และตราครุฑ)
+     *
+     * @return string
+     */
+    public static function bundledDir()
+    {
+        return ROOT_PATH.'modules/saraban/assets/';
+    }
+
+    /**
+     * พาธภาพครุฑที่อัปโหลดไว้ (null = ยังไม่ได้อัปโหลด)
      *
      * @return string|null
      */
-    public static function garudaPath()
+    public static function uploadedGarudaPath()
     {
         foreach (['png', 'jpg'] as $ext) {
             $path = self::dir().'garuda.'.$ext;
@@ -46,6 +57,21 @@ class Model
         }
 
         return null;
+    }
+
+    /**
+     * พาธภาพครุฑที่ใช้อยู่: ภาพที่อัปโหลดก่อน แล้วจึงภาพที่มากับโมดูล (null = ไม่มีทั้งสองแบบ)
+     *
+     * @return string|null
+     */
+    public static function garudaPath()
+    {
+        $path = self::uploadedGarudaPath();
+        if ($path === null && is_file(self::bundledDir().'garuda.png')) {
+            $path = self::bundledDir().'garuda.png';
+        }
+
+        return $path;
     }
 
     /**
@@ -68,7 +94,8 @@ class Model
             'width' => $info[0],
             'height' => $info[1],
             'ratio' => $info[0] / $info[1],
-            'version' => filemtime($path)
+            'version' => filemtime($path),
+            'uploaded' => self::uploadedGarudaPath() !== null
         ];
     }
 

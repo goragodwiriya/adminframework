@@ -110,7 +110,7 @@ class Controller extends ApiController
 
         return [
             'garuda' => $garuda,
-            'hasGaruda' => $garuda !== null,
+            'hasGaruda' => $garuda !== null && $garuda['uploaded'],
             'converterReady' => $pdf['ready'],
             'converter' => $pdf['converter'] === null ? 'ไม่พบ' : $pdf['converter'],
             'font' => $pdf['font']['used'] === null ? 'ไม่ทราบ' : $pdf['font']['used'],

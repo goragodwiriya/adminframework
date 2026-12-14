@@ -120,7 +120,8 @@ class Controller extends ApiController
                 'salutationGroups' => array_values(\Saraban\Salutations\Model::GROUPS),
                 'register' => \Saraban\Numbers\Model::registerFor($type),
                 'garuda' => self::garuda(),
-                'converter' => \Saraban\Pdf\Model::status()
+                'converter' => \Saraban\Pdf\Model::status(),
+                'ai' => \Saraban\Ai\Model::status($login)
             ]));
         } catch (\Throwable $e) {
             return $this->handleException($e);
@@ -351,7 +352,8 @@ class Controller extends ApiController
 
         return [
             'ratio' => $info['ratio'],
-            'url' => WEB_URL.'api/saraban/document/garudaImage?v='.$info['version']
+            'uploaded' => $info['uploaded'],
+            'url' => WEB_URL.'api/saraban/document/garudaImage?v='.$info['version'].($info['uploaded'] ? 'u' : 'b')
         ];
     }
 
