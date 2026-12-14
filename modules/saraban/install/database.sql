@@ -17,6 +17,11 @@
 --   salutation    recipient: คำขึ้นต้น
 --   หนังสือที่ใช้รายชื่อแล้วคัดลอกค่าไปเก็บในฉบับ แก้รายชื่อทีหลังฉบับเดิมไม่เปลี่ยน
 --
+-- saraban_template : ต้นแบบข้อความของผู้ใช้ (ต้นแบบของระบบอยู่ในโค้ด models/templates.php)
+--   content       เฉพาะช่องเนื้อความเป็น JSON ไม่มีเลขที่ วันที่ ผู้รับ ผู้ลงนาม
+--   shared        1 = แชร์ให้ผู้ใช้สารบรรณทุกคนในหน่วยงาน (ล้างข้อมูลเฉพาะรายก่อนแชร์)
+-- saraban_template_pin : หมุดของผู้ใช้แต่ละคน template_key = "b-ชื่อ" (ของระบบ) หรือ id
+--
 -- ⚠️ แก้ไฟล์นี้แล้วต้องแก้ database.sqlite.sql database.pgsql.sql และ upgrade.php ด้วย
 -- ---------------------------------------------------------------------------
 
@@ -50,4 +55,26 @@ CREATE TABLE `{prefix}_saraban_directory` (
   `updated_at` datetime NOT NULL,
   PRIMARY KEY (`id`),
   KEY `kind_sort` (`kind`,`sort`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `{prefix}_saraban_template` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `owner_id` int(11) NOT NULL,
+  `doc_type` varchar(20) NOT NULL,
+  `name` varchar(150) NOT NULL DEFAULT '',
+  `content` mediumtext DEFAULT NULL,
+  `shared` tinyint(1) NOT NULL DEFAULT 0,
+  `created_at` datetime NOT NULL,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  KEY `owner_type` (`owner_id`,`doc_type`),
+  KEY `shared_type` (`shared`,`doc_type`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `{prefix}_saraban_template_pin` (
+  `user_id` int(11) NOT NULL,
+  `template_key` varchar(32) NOT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`user_id`,`template_key`),
+  KEY `template_key` (`template_key`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

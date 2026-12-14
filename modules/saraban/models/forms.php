@@ -751,6 +751,18 @@ class Model
     }
 
     /**
+     * ข้อความยังมีช่องว่างแบบจุดไข่ปลาของต้นแบบหรือไม่ ("……" หรือจุดตั้งแต่ 4 ตัว)
+     *
+     * @param string $text
+     *
+     * @return bool
+     */
+    public static function hasBlank($text)
+    {
+        return (bool) preg_match('/\x{2026}{2,}|\.{4,}/u', $text);
+    }
+
+    /**
      * ตรวจข้อมูล
      *
      * errors   ขวางการส่งออก Word/PDF (บันทึกร่างได้เสมอ)
@@ -853,6 +865,13 @@ class Model
         }
         if (isset($fields['signer_name']) && !empty($data['signer_name']) && preg_match('/^(นาย|นาง|นางสาว)\s*$/u', $data['signer_name'])) {
             $errors[] = ['field' => 'signer_name', 'message' => 'กรุณากรอกชื่อเต็มผู้ลงนาม'];
+        }
+
+        // ช่องว่างจากต้นแบบที่ยังไม่ได้เติม
+        foreach ($fields as $name => $field) {
+            if (isset($data[$name]) && is_string($data[$name]) && self::hasBlank($data[$name])) {
+                $warnings[] = ['field' => $name, 'message' => $field['label'].' ยังมีช่องว่าง "……" ที่ต้องเติม'];
+            }
         }
 
         return ['errors' => $errors, 'warnings' => $warnings];

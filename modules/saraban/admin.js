@@ -7,7 +7,8 @@
  * - sarabanOverview / sarabanChooser : หน้าเอกสารของฉัน และหน้าเลือกแบบ
  * - sarabanEditor   : หน้าร่างหนังสือ — สร้างช่องกรอกจากนิยามแบบที่ API ส่งมา
  *                     แล้ววาดตัวอย่าง A4 จาก "บล็อก" ชุดเดียวกับที่ใช้สร้าง Word/PDF
- * - sarabanSettings : อัปโหลดตราครุฑ และดูความพร้อมของตัวแปลง PDF
+ * - sarabanTemplates: คลังต้นแบบข้อความ (ใช้ ปักหมุด คัดลอก แชร์ ลบ)
+ * - sarabanSettings : ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ ตราครุฑ และความพร้อมของตัวแปลง PDF
  *
  * ข้อความที่ผู้ใช้พิมพ์ไม่เคยผ่าน innerHTML — ใส่ด้วย textContent ทุกจุด
  */
@@ -33,6 +34,11 @@ EventManager.on('router:initialized', () => {
     beforeLeave: () => (window.sarabanEditorState && window.sarabanEditorState.dirty
       ? window.confirm('มีข้อความที่ยังไม่ได้บันทึก ต้องการออกจากหน้านี้หรือไม่')
       : true)
+  });
+  RouterManager.register('/saraban-templates', {
+    template: 'saraban/templates.html',
+    title: 'คลังต้นแบบ',
+    requireAuth: true
   });
   RouterManager.register('/saraban-settings', {
     template: 'saraban/settings.html',
@@ -184,6 +190,144 @@ window.sarabanChooser = function (element) {
     sarabanNotices(refs.notices, result.data.notices.map((item) => item.text));
     sarabanChoiceCards(refs.choices, result.data.forms);
   });
+  // ต้นแบบที่ปักหมุดไว้ เป็นทางลัดเหนือการ์ดเลือกแบบ
+  sarabanGet('api/saraban/templates', {pinned: 1}).then((result) => {
+    const list = result.ok && result.data ? result.data.templates : [];
+    refs.pinned.hidden = list.length === 0;
+    refs.pinnedList.replaceChildren(...list.map((item) => {
+      const card = sarabanEl('a', 'saraban-choice icon-pin');
+      card.href = sarabanTemplateUrl(item);
+      card.appendChild(sarabanEl('strong', '', item.name));
+      card.appendChild(sarabanEl('span', 'saraban-choice-code', item.type_label));
+      if (item.subject) card.appendChild(sarabanEl('span', '', item.subject));
+      return card;
+    }));
+  });
+};
+
+/**
+ * ลิงก์เริ่มร่างจากต้นแบบ
+ *
+ * @param {{type: string, key: string}} item
+ * @returns {string}
+ */
+function sarabanTemplateUrl(item) {
+  return '/saraban-edit?type=' + encodeURIComponent(item.type) + '&template=' + encodeURIComponent(item.key);
+}
+
+/**
+ * ข้อความแจ้งว่าระบบล้างอะไรไปก่อนแชร์
+ *
+ * @param {Array<{kind: string, text: string}>} scrubbed
+ * @returns {string}
+ */
+function sarabanScrubMessage(scrubbed) {
+  if (!scrubbed || !scrubbed.length) return 'ไม่พบเลขที่ วันที่ หรือข้อมูลบุคคลในเนื้อความ กรุณาตรวจข้อความอีกครั้งก่อนให้ผู้อื่นใช้';
+  const kinds = [...new Set(scrubbed.map((item) => item.kind))];
+  return 'ก่อนแชร์ ระบบเปลี่ยน ' + kinds.join(' ') + ' ในเนื้อความเป็น "……" รวม ' + scrubbed.length + ' จุด';
+}
+
+/* ------------------------------------------------------------------ */
+/* คลังต้นแบบ                                                           */
+/* ------------------------------------------------------------------ */
+
+window.sarabanTemplates = function (element) {
+  const refs = sarabanRefs(element);
+  const state = {templates: [], forms: [], canModerate: false, loaded: false};
+
+  const act = async (url, data, done) => {
+    const result = await sarabanPost(url, data);
+    if (!result.ok) {
+      NotificationManager.error(result.message || 'ทำรายการไม่สำเร็จ');
+      return;
+    }
+    if (done) done(result);
+    NotificationManager.success(result.message || 'เรียบร้อย');
+    load();
+  };
+
+  const button = (label, icon, onClick, extra) => {
+    const el = sarabanEl('button', 'btn ' + icon + (extra ? ' ' + extra : ''), label);
+    el.type = 'button';
+    el.addEventListener('click', onClick);
+    return el;
+  };
+
+  const render = () => {
+    const items = state.templates;
+    if (!items.length) {
+      refs.list.replaceChildren(sarabanEl('li', 'saraban-empty', 'ยังไม่มีต้นแบบของแบบหนังสือนี้'));
+      return;
+    }
+    refs.list.replaceChildren(...items.map((item) => {
+      const li = sarabanEl('li', item.pinned ? 'is-pinned' : '');
+      const text = sarabanEl('div', 'saraban-directory-text');
+      const title = sarabanEl('a', '', item.name);
+      title.href = sarabanTemplateUrl(item);
+      text.appendChild(title);
+      const meta = [item.type_label];
+      if (item.source === 'builtin') meta.push('ต้นแบบของระบบ');
+      else if (item.own) meta.push(item.shared ? 'ของฉัน แชร์ในหน่วยงานแล้ว' : 'ของฉัน');
+      else meta.push('แชร์โดย ' + (item.owner || 'ผู้ใช้อื่น'));
+      text.appendChild(sarabanEl('small', '', meta.join(' · ')));
+      if (item.subject) text.appendChild(sarabanEl('span', 'saraban-template-subject', item.subject));
+      li.appendChild(text);
+
+      const actions = sarabanEl('div', 'saraban-actions');
+      const use = sarabanEl('a', 'btn btn-primary icon-edit', 'ใช้');
+      use.href = sarabanTemplateUrl(item);
+      actions.appendChild(use);
+      actions.appendChild(button(item.pinned ? 'ถอนหมุด' : 'ปักหมุด', item.pinned ? 'icon-unpin' : 'icon-pin',
+        () => act('api/saraban/templates/pin', {key: item.key, pinned: !item.pinned})));
+      actions.appendChild(button('คัดลอก', 'icon-copy', () => act('api/saraban/templates/copy', {key: item.key})));
+      if (item.own) {
+        actions.appendChild(button('เปลี่ยนชื่อ', 'icon-edit', () => {
+          const name = window.prompt('ชื่อต้นแบบ', item.name);
+          if (name !== null && name.trim() !== '' && name.trim() !== item.name) {
+            act('api/saraban/templates/update', {key: item.key, name: name.trim()});
+          }
+        }));
+        actions.appendChild(button(item.shared ? 'เลิกแชร์' : 'แชร์ในหน่วยงาน', 'icon-share', () => {
+          if (!item.shared && !window.confirm('แชร์ "' + item.name + '" ให้ผู้ใช้สารบรรณทุกคนในหน่วยงาน ระบบจะล้างเลขที่ วันที่ และข้อมูลบุคคลในเนื้อความของต้นแบบนี้ก่อน ต้องการแชร์หรือไม่')) return;
+          act('api/saraban/templates/update', {key: item.key, shared: !item.shared}, (result) => {
+            if (!item.shared && result.data) NotificationManager.info(sarabanScrubMessage(result.data.scrubbed));
+          });
+        }));
+      }
+      if (item.own || (item.source === 'shared' && state.canModerate)) {
+        actions.appendChild(button('ลบ', 'icon-delete', () => {
+          if (window.confirm('ลบต้นแบบ "' + item.name + '" หรือไม่' + (item.own ? '' : ' (ต้นแบบนี้เป็นของผู้อื่นที่แชร์ไว้)'))) {
+            act('api/saraban/templates/remove', {key: item.key});
+          }
+        }, 'btn-danger'));
+      }
+      li.appendChild(actions);
+      return li;
+    }));
+  };
+
+  const load = async () => {
+    const result = await sarabanGet('api/saraban/templates', {type: refs.type.value});
+    if (!result.ok || !result.data) {
+      sarabanNotices(refs.notices, [result.message || 'โหลดคลังต้นแบบไม่สำเร็จ']);
+      return;
+    }
+    sarabanNotices(refs.notices, []);
+    state.templates = result.data.templates;
+    state.canModerate = result.data.canModerate;
+    if (!state.loaded) {
+      state.loaded = true;
+      result.data.forms.forEach((form) => {
+        const option = sarabanEl('option', '', form.label);
+        option.value = form.type;
+        refs.type.appendChild(option);
+      });
+    }
+    render();
+  };
+
+  refs.type.addEventListener('change', load);
+  load();
 };
 
 /* ------------------------------------------------------------------ */
@@ -647,6 +791,7 @@ window.sarabanEditor = function (element) {
     refs.save.disabled = busy;
     refs.docx.disabled = busy;
     refs.pdf.disabled = busy || !state.converterReady;
+    refs.saveTemplate.disabled = busy;
   };
 
   /**
@@ -688,6 +833,7 @@ window.sarabanEditor = function (element) {
       // ให้ลิงก์ของหน้าชี้ฉบับที่บันทึกแล้ว เปิดซ้ำหรือรีเฟรชได้ไม่หาย
       const url = new URL(window.location.href);
       url.searchParams.delete('type');
+      url.searchParams.delete('template');
       url.searchParams.set('id', state.id);
       window.history.replaceState(window.history.state, '', url.toString());
     }
@@ -738,6 +884,86 @@ window.sarabanEditor = function (element) {
     }
   });
 
+  /* ----- ต้นแบบ ----- */
+
+  const templates = {list: [], fields: []};
+
+  const loadTemplates = async () => {
+    const result = await sarabanGet('api/saraban/templates', {type: state.type});
+    if (!result.ok || !result.data) return;
+    templates.list = result.data.templates;
+    templates.fields = result.data.contentFields;
+    refs.templateSelect.replaceChildren(...templates.list.map((item) => {
+      const option = sarabanEl('option', '', (item.pinned ? '★ ' : '') + item.name + (item.source === 'shared' ? ' (แชร์โดย ' + item.owner + ')' : ''));
+      option.value = item.key;
+      return option;
+    }));
+    refs.templateBar.hidden = templates.list.length === 0;
+  };
+
+  refs.applyTemplate.addEventListener('click', async () => {
+    const key = refs.templateSelect.value;
+    if (!key) return;
+    const filled = templates.fields.some((name) => typeof state.data[name] === 'string' && state.data[name].trim() !== ''
+      && !['salutation', 'closing', 'category', 'photo'].includes(name));
+    if (filled && !window.confirm('ข้อความในเรื่องและเนื้อหาที่กรอกไว้จะถูกแทนที่ด้วยข้อความจากต้นแบบ ต้องการทำต่อหรือไม่')) return;
+    const result = await sarabanGet('api/saraban/document', {type: state.type, template: key});
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'โหลดต้นแบบไม่สำเร็จ');
+      return;
+    }
+    const source = result.data.document.data;
+    templates.fields.forEach((name) => {
+      if (Object.prototype.hasOwnProperty.call(state.data, name) && Object.prototype.hasOwnProperty.call(source, name)) {
+        state.data[name] = source[name];
+      }
+    });
+    buildForm();
+    attachDirectory();
+    changed();
+    NotificationManager.success('ใส่ข้อความจากต้นแบบแล้ว เติมช่อง "……" ให้ครบก่อนส่งออก');
+  });
+
+  const showTemplateError = (message) => {
+    refs.templateError.textContent = message || '';
+    refs.templateError.hidden = !message;
+  };
+
+  refs.saveTemplate.addEventListener('click', () => {
+    refs.templateForm.hidden = !refs.templateForm.hidden;
+    if (!refs.templateForm.hidden) {
+      showTemplateError('');
+      if (!refs.templateName.value) refs.templateName.value = (state.data.subject || state.data.meeting || state.form.label || '').slice(0, 150);
+      refs.templateShared.checked = false;
+      refs.templateForm.scrollIntoView({block: 'start', behavior: 'smooth'});
+      refs.templateName.focus();
+    }
+  });
+  refs.templateCancel.addEventListener('click', () => {
+    refs.templateForm.hidden = true;
+  });
+  refs.templateSubmit.addEventListener('click', async () => {
+    const shared = refs.templateShared.checked;
+    refs.templateSubmit.disabled = true;
+    const result = await sarabanPost('api/saraban/templates/save', {
+      id: 0,
+      type: state.type,
+      name: refs.templateName.value.trim(),
+      data: state.data,
+      shared: shared ? 1 : 0
+    });
+    refs.templateSubmit.disabled = false;
+    if (!result.ok || !result.data) {
+      showTemplateError(Object.values(result.errors)[0] || result.message || 'บันทึกต้นแบบไม่สำเร็จ');
+      return;
+    }
+    refs.templateForm.hidden = true;
+    refs.templateName.value = '';
+    NotificationManager.success(result.message || 'บันทึกต้นแบบแล้ว');
+    if (shared) NotificationManager.info(sarabanScrubMessage(result.data.scrubbed));
+    loadTemplates();
+  });
+
   /* ----- สลับกรอก/ตัวอย่าง บนจอแคบ ----- */
 
   const showPane = (pane) => {
@@ -753,7 +979,7 @@ window.sarabanEditor = function (element) {
 
   /* ----- โหลด ----- */
 
-  const params = query.get('id') ? {id: query.get('id')} : {type: query.get('type') || ''};
+  const params = query.get('id') ? {id: query.get('id')} : {type: query.get('type') || '', template: query.get('template') || ''};
   sarabanGet('api/saraban/document', params).then((result) => {
     if (!result.ok || !result.data) {
       refs.subtitle.textContent = result.message || 'เปิดเอกสารไม่สำเร็จ';
@@ -773,10 +999,12 @@ window.sarabanEditor = function (element) {
     refs.subtitle.textContent = (state.form.code ? 'แบบที่ ' + state.form.code + ' ' : '') + 'ตามระเบียบงานสารบรรณ ข้อ ' + state.form.clause;
     const notices = [...result.data.converter.messages];
     if (!state.garuda) notices.push('ยังไม่ได้ตั้งตราครุฑ ตัวอย่างแสดงเป็นกรอบ และไฟล์ที่ส่งออกจะไม่มีครุฑ');
+    if (doc.template) notices.push('เริ่มจากต้นแบบ "' + doc.template.name + '" เติมช่อง "……" ให้ครบ และตรวจข้อความก่อนส่งออก');
     sarabanNotices(refs.notices, notices);
     refs.pdf.title = state.converterReady ? '' : 'ตัวแปลง PDF ยังไม่พร้อม';
     buildForm();
     attachDirectory();
+    loadTemplates();
     setBusy(false);
     setState(doc.id ? 'บันทึกล่าสุด ' + doc.updated_at : 'ยังไม่ได้บันทึก', doc.id ? 'success' : '');
     requestPreview();

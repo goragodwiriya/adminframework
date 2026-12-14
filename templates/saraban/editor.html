@@ -11,6 +11,7 @@
       <button type="button" class="btn btn-primary icon-save" data-ref="save" disabled>บันทึก</button>
       <button type="button" class="btn icon-word" data-ref="docx" disabled>Word</button>
       <button type="button" class="btn icon-pdf" data-ref="pdf" disabled>PDF</button>
+      <button type="button" class="btn icon-copy" data-ref="saveTemplate" disabled>บันทึกเป็นต้นแบบ</button>
     </div>
   </header>
   <div class="content-body">
@@ -22,6 +23,31 @@
       </div>
     </div>
     <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <div class="saraban-template-bar" data-ref="templateBar" hidden>
+      <label>
+        <span>ใช้ต้นแบบ</span>
+        <select data-ref="templateSelect" aria-label="เลือกต้นแบบ"></select>
+      </label>
+      <button type="button" class="btn" data-ref="applyTemplate">ใส่ข้อความจากต้นแบบ</button>
+      <a class="saraban-more" href="/saraban-templates">คลังต้นแบบ</a>
+    </div>
+    <div class="saraban-panel saraban-template-save" data-ref="templateForm" hidden>
+      <h2>บันทึกเป็นต้นแบบ</h2>
+      <p>เก็บเฉพาะเรื่องและเนื้อความ ไม่เก็บเลขที่ วันที่ ผู้รับ ผู้ลงนาม และข้อมูลหน่วยงาน</p>
+      <div class="saraban-field">
+        <label for="saraban-template-name">ชื่อต้นแบบ</label>
+        <input type="text" id="saraban-template-name" maxlength="150" data-ref="templateName">
+      </div>
+      <label class="saraban-check">
+        <input type="checkbox" data-ref="templateShared">
+        <span>แชร์ให้ผู้ใช้สารบรรณทุกคนในหน่วยงาน (ระบบล้างเลขที่ วันที่ เลขประจำตัว โทรศัพท์ อีเมล และชื่อบุคคลในเนื้อความก่อนแชร์)</span>
+      </label>
+      <div class="saraban-actions">
+        <button type="button" class="btn btn-primary icon-save" data-ref="templateSubmit">บันทึกต้นแบบ</button>
+        <button type="button" class="btn" data-ref="templateCancel">ยกเลิก</button>
+      </div>
+      <p class="saraban-error" data-ref="templateError" hidden></p>
+    </div>
     <div class="saraban-switch" role="tablist">
       <button type="button" class="btn" data-ref="showForm" aria-pressed="true">กรอกข้อมูล</button>
       <button type="button" class="btn" data-ref="showPreview" aria-pressed="false">ดูตัวอย่าง</button>
