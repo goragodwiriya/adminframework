@@ -90,6 +90,7 @@
 .saraban-field > label { display: block; margin-bottom: 0.25rem; font-weight: 500; }
 .saraban-field input[type="text"],
 .saraban-field input[type="date"],
+.saraban-field select,
 .saraban-field textarea { width: 100%; box-sizing: border-box; }
 .saraban-field textarea { resize: vertical; line-height: 1.6; }
 .saraban-hint { display: block; color: var(--color-text-muted); margin-top: 0.2rem; }

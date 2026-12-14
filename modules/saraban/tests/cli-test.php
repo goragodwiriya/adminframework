@@ -161,8 +161,81 @@ function samples()
             'agency' => 'สำนักงานจังหวัดทดสอบ', 'subject' => 'รับสมัครบุคคลเพื่อเลือกสรร',
             'body' => 'ด้วยสำนักงานจังหวัดทดสอบจะรับสมัครบุคคลเพื่อเลือกสรรเป็นพนักงานราชการ',
             'doc_date' => '2026-12-14', 'signer_name' => 'นายผู้ว่า ทดสอบ', 'signer_position' => 'ผู้ว่าราชการจังหวัดทดสอบ'
+        ],
+        'stamped' => [
+            'category' => '3', 'doc_no' => 'นร 0105/124', 'recipient' => 'กรมบัญชีกลาง',
+            'body' => 'ตามหนังสือที่อ้างถึง สำนักงานได้รับเอกสารเรียบร้อยแล้ว จึงเรียนมาเพื่อทราบ',
+            'agency' => 'สำนักงานทดสอบ', 'doc_date' => '2026-12-14', 'owner_unit' => 'กองกลาง', 'phone' => '0 2123 4567'
+        ],
+        'regulation' => [
+            'agency' => 'สำนักงานทดสอบ', 'subject' => 'การใช้รถส่วนกลาง', 'issue_no' => '2',
+            'preamble' => 'โดยที่เป็นการสมควรปรับปรุงระเบียบว่าด้วยการใช้รถส่วนกลาง อาศัยอำนาจตามมาตรา 32',
+            'clauses' => "ให้ยกเลิกระเบียบสำนักงานทดสอบว่าด้วยการใช้รถส่วนกลาง พ.ศ. 2560\nผู้ขอใช้รถต้องยื่นคำขอล่วงหน้าไม่น้อยกว่าสามวันทำการ\n(1) ระบุวัตถุประสงค์\n(2) ระบุจำนวนผู้เดินทาง",
+            'caretaker' => 'ผู้อำนวยการสำนักงานทดสอบ', 'doc_date' => '2026-12-14',
+            'signer_name' => 'นายใหญ่ มากบารมี', 'signer_position' => 'ผู้อำนวยการสำนักงานทดสอบ'
+        ],
+        'bylaw' => [
+            'agency' => 'สภามหาวิทยาลัยทดสอบ', 'subject' => 'การประชุม',
+            'preamble' => 'อาศัยอำนาจตามความในมาตรา 18 แห่งพระราชบัญญัติมหาวิทยาลัยทดสอบ สภามหาวิทยาลัยจึงออกข้อบังคับไว้ ดังต่อไปนี้',
+            'clauses' => 'การประชุมสภาต้องมีกรรมการมาประชุมไม่น้อยกว่ากึ่งหนึ่ง',
+            'effective' => ['mode' => 'date', 'date' => '2027-01-01'],
+            'caretaker' => 'นายกสภามหาวิทยาลัยทดสอบ', 'doc_date' => '2026-12-14',
+            'signer_name' => 'นายนายก ทดสอบ', 'signer_position' => 'นายกสภามหาวิทยาลัยทดสอบ'
+        ],
+        'statement' => [
+            'agency' => 'สำนักนายกรัฐมนตรี', 'subject' => 'การจัดงานวันทดสอบ', 'issue_no' => '1',
+            'body' => "ตามที่ได้มีการจัดงานวันทดสอบขึ้น\nจึงขอแถลงให้ทราบโดยทั่วกัน",
+            'issuer' => 'สำนักนายกรัฐมนตรี', 'doc_date' => '2026-12-14'
+        ],
+        'news' => [
+            'agency' => 'สำนักงานทดสอบ', 'subject' => 'เปิดรับสมัครอาสาสมัคร',
+            'body' => 'สำนักงานทดสอบเปิดรับสมัครอาสาสมัครเพื่อช่วยงานสารบรรณ',
+            'issuer' => 'สำนักงานทดสอบ', 'doc_date' => '2026-12-14'
+        ],
+        'certificate' => [
+            'doc_no' => 'นร 0105/1', 'agency' => 'สำนักงานทดสอบ', 'address' => "ถนนพิษณุโลก เขตดุสิต\nกรุงเทพมหานคร 10300",
+            'person' => 'นายหนึ่ง ทดสอบ', 'body' => 'เป็นข้าราชการตำแหน่งนักจัดการงานทั่วไป สังกัดกองกลาง',
+            'photo' => 'yes', 'doc_date' => '2026-12-14',
+            'signer_name' => 'นายใหญ่ มากบารมี', 'signer_position' => 'ผู้อำนวยการสำนักงานทดสอบ'
+        ],
+        'minutes' => [
+            'meeting' => 'คณะกรรมการบริหารสำนักงาน', 'session_no' => '1/2569', 'doc_date' => '2026-12-14',
+            'place' => 'ห้องประชุม 1', 'attendees' => "นายหนึ่ง ทดสอบ ประธาน\nนายสอง ทดสอบ กรรมการ",
+            'absentees' => 'นายสาม ทดสอบ ติดราชการ', 'start_time' => '9:00',
+            'body' => "ระเบียบวาระที่ 1 เรื่องที่ประธานแจ้งให้ที่ประชุมทราบ\nประธานแจ้งเรื่องการใช้ระบบสารบรรณ\nมติที่ประชุม รับทราบ",
+            'end_time' => '12.00', 'signer_name' => 'นางสาวสมหญิง รักงาน', 'signer_position' => 'นักจัดการงานทั่วไป'
+        ],
+        'memo' => [
+            'salutation' => 'เรียน', 'recipient' => 'ผู้อำนวยการ', 'subject' => 'รายงานผลการทดสอบ',
+            'body' => 'ผลการทดสอบระบบเป็นไปด้วยดี', 'signer_name' => 'นางสาวสมหญิง รักงาน',
+            'signer_position' => 'นักจัดการงานทั่วไป', 'doc_date' => '2026-12-14'
         ]
     ];
+}
+
+/**
+ * ข้อความที่ต้องพบใน PDF ของแต่ละแบบ
+ */
+function markers($type, array $clean)
+{
+    switch ($type) {
+        case 'stamped':
+            return [$clean['recipient'], $clean['agency']];
+        case 'statement':
+        case 'news':
+            return [$clean['subject'], $clean['issuer']];
+        case 'minutes':
+            return [$clean['meeting'], $clean['signer_name'], 'ผู้จดรายงานการประชุม'];
+        case 'certificate':
+            return ['หนังสือฉบับนี้ให้ไว้เพื่อรับรองว่า', $clean['person'], $clean['signer_name']];
+        case 'regulation':
+        case 'bylaw':
+            return [$clean['subject'], $clean['signer_name'], 'รักษาการตาม'];
+        case 'memo':
+            return [$clean['recipient'], $clean['signer_name']];
+    }
+
+    return [$clean['subject'], $clean['signer_name']];
 }
 
 function render($type, array $data, $garuda = null)
@@ -220,7 +293,7 @@ echo "ฟอนต์: ขอ ".$status['font']['requested'].' ได้ '.$stat
 
 // ---------------------------------------------------------------- 1. แต่ละแบบ
 
-section('1) สร้างหนังสือทั้ง 4 แบบ');
+section('1) สร้างหนังสือทุกแบบ ('.count(samples()).' แบบ)');
 foreach (samples() as $type => $data) {
     $clean = Forms::sanitize($type, $data);
     $check = Forms::validate($type, $clean);
@@ -250,7 +323,13 @@ foreach (samples() as $type => $data) {
     check($type.': ขนาด PDF ไม่เกิน 500 KB', strlen($pdf) < 500 * 1024);
     if ($hasPoppler) {
         $text = squash(pdfText($file));
-        check($type.': ดึงข้อความไทยจาก PDF ได้', strpos($text, squash($clean['subject'])) !== false && strpos($text, squash($clean['signer_name'])) !== false);
+        $missing = [];
+        foreach (markers($type, $clean) as $marker) {
+            if (strpos($text, squash($marker)) === false) {
+                $missing[] = $marker;
+            }
+        }
+        check($type.': ดึงข้อความไทยจาก PDF ได้', empty($missing), implode(', ', $missing));
         $pages = pdfPages($file);
         if ($type === 'external') {
             // ตัวอย่างนี้มีทั้งอ้างถึง สิ่งที่ส่งมาด้วย และไปรษณีย์อิเล็กทรอนิกส์ ส่วนติดต่ออาจขึ้นหน้า 2
@@ -259,6 +338,11 @@ foreach (samples() as $type => $data) {
             unset($short['references'], $short['enclosures'], $short['email']);
             $shortFile = save('external-short.pdf', Pdf::convert(render('external', $short, $garuda)));
             check($type.': ฉบับไม่มีอ้างถึงและสิ่งที่ส่งมาด้วยจบใน 1 หน้า', pdfPages($shortFile) === 1);
+        } elseif ($type === 'regulation') {
+            // ระเบียบที่มีหลายข้อขึ้นหน้า 2 ได้ แต่ข้อสุดท้าย วันประกาศ และผู้ลงนามต้องอยู่หน้าเดียวกัน
+            check($type.': ไม่เกิน 2 หน้า', $pages !== null && $pages <= 2, $pages.' หน้า');
+            $last = squash(pdfText($file, $pages));
+            check($type.': ข้อผู้รักษาการ วันประกาศ และผู้ลงนามอยู่หน้าเดียวกัน', strpos($last, squash('รักษาการตาม')) !== false && strpos($last, squash('ประกาศ ณ วันที่')) !== false && strpos($last, squash($clean['signer_name'])) !== false);
         } else {
             check($type.': หนังสือสั้นมี 1 หน้า', $pages === 1, $pages.' หน้า');
         }
@@ -309,6 +393,31 @@ check('ภายนอก: คำขึ้นต้นกับคำลงท�
 check('ภายนอก: ตัวอย่างใส่ placeholder แทนช่องว่าง', strpos(json_encode(Layout::build('external', Forms::sanitize('external', [])), JSON_UNESCAPED_UNICODE), '"placeholder":true') !== false);
 $parts = zipParts(render('external', []));
 check('ภายนอก: placeholder ไม่หลุดเข้าไฟล์ Word', strpos($parts['word/document.xml'], '[เรื่อง]') === false);
+
+$fieldErrors = function ($type, array $change) {
+    $check = Forms::validate($type, Forms::sanitize($type, array_merge(samples()[$type], $change)));
+
+    return [array_column($check['errors'], 'field'), array_column($check['warnings'], 'field')];
+};
+$clean = Forms::sanitize('stamped', ['category' => '99'] + samples()['stamped']);
+check('ประทับตรา: ประเภทเรื่องนอกข้อ 15 ไม่ถูกรับ', $clean['category'] === '' && in_array('category', $fieldErrors('stamped', ['category' => '99'])[0], true));
+$clean = Forms::sanitize('regulation', ['agency' => 'ระเบียบสำนักงานทดสอบ', 'subject' => 'ว่าด้วยการลา', 'issue_no' => '(ฉบับที่ 3)'] + samples()['regulation']);
+check('ระเบียบ: ตัดคำซ้ำที่ระบบใส่ให้ (ระเบียบ ว่าด้วย ฉบับที่)', $clean['agency'] === 'สำนักงานทดสอบ' && $clean['subject'] === 'การลา' && $clean['issue_no'] === '3', json_encode([$clean['agency'], $clean['subject'], $clean['issue_no']], JSON_UNESCAPED_UNICODE));
+check('ระเบียบ: ฉบับที่ไม่ใช่ตัวเลขเป็นข้อผิดพลาด', in_array('issue_no', $fieldErrors('regulation', ['issue_no' => 'สอง'])[0], true));
+check('ระเบียบ: บรรทัดแรกเป็นข้อย่อยเป็นข้อผิดพลาด', in_array('clauses', $fieldErrors('regulation', ['clauses' => "(1) ข้อย่อย\nข้อหลัก"])[0], true));
+check('ระเบียบ: พิมพ์ "ข้อ 3" เองเป็นคำเตือน', in_array('clauses', $fieldErrors('regulation', ['clauses' => 'ข้อ 3 ทดสอบ'])[1], true));
+$clean = Forms::sanitize('minutes', samples()['minutes']);
+check('รายงานการประชุม: เวลา 9:00 ปรับเป็น 09.00', $clean['start_time'] === '09.00', $clean['start_time']);
+check('รายงานการประชุม: เวลาผิดรูปเป็นข้อผิดพลาด', in_array('start_time', $fieldErrors('minutes', ['start_time' => 'เช้า'])[0], true));
+check('รายงานการประชุม: เลิกก่อนเริ่มเป็นคำเตือน', in_array('end_time', $fieldErrors('minutes', ['start_time' => '13.00', 'end_time' => '12.00'])[1], true));
+$parts = zipParts(render('regulation', samples()['regulation']));
+$dom = new DOMDocument();
+@$dom->loadXML($parts['word/document.xml']);
+$text = $dom->textContent;
+check('ระเบียบ: เรียงเลขข้อ 1 ถึง 5 และไม่ใส่เลขให้ข้อย่อย', strpos($text, 'ข้อ 5 ให้ผู้อำนวยการสำนักงานทดสอบรักษาการตามระเบียบนี้') !== false && strpos($text, 'ข้อ 6') === false && strpos($text, 'จึงวางระเบียบไว้ ดังต่อไปนี้') !== false);
+$parts = zipParts(render('bylaw', samples()['bylaw']));
+@$dom->loadXML($parts['word/document.xml']);
+check('ข้อบังคับ: ไม่ต่อ "จึงวาง...ไว้" ซ้ำเมื่อพิมพ์มาแล้ว และใช้วันที่มีผลที่เลือก', substr_count($dom->textContent, 'ดังต่อไปนี้') === 1 && strpos($dom->textContent, 'ตั้งแต่วันที่ 1 มกราคม พ.ศ. 2570 เป็นต้นไป') !== false);
 
 // ---------------------------------------------------------------- 4. ตราครุฑ
 

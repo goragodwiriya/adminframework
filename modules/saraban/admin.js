@@ -143,7 +143,7 @@ function sarabanChoiceCards(container, forms) {
     const card = sarabanEl('a', 'saraban-choice ' + form.icon);
     card.href = '/saraban-edit?type=' + encodeURIComponent(form.type);
     card.appendChild(sarabanEl('strong', '', form.label));
-    card.appendChild(sarabanEl('span', 'saraban-choice-code', 'แบบที่ ' + form.code));
+    card.appendChild(sarabanEl('span', 'saraban-choice-code', form.code ? 'แบบที่ ' + form.code : 'ข้อ ' + form.clause));
     card.appendChild(sarabanEl('span', '', form.description));
     if (form.count) {
       card.appendChild(sarabanEl('span', 'saraban-choice-count', 'มีแล้ว ' + form.count + ' ฉบับ'));
@@ -414,7 +414,7 @@ window.sarabanEditor = function (element) {
       now.name = 'effective_mode';
       now.value = 'now';
       now.id = fieldId(def.name);
-      const nowLabel = sarabanEl('label', '', 'ตั้งแต่บัดนี้เป็นต้นไป');
+      const nowLabel = sarabanEl('label', '', def.nowLabel || 'ตั้งแต่บัดนี้เป็นต้นไป');
       nowLabel.prepend(now);
       const dated = document.createElement('input');
       dated.type = 'radio';
@@ -443,6 +443,20 @@ window.sarabanEditor = function (element) {
     if (def.kind === 'textarea') {
       input = document.createElement('textarea');
       input.rows = def.rows || 3;
+    } else if (def.kind === 'select') {
+      input = document.createElement('select');
+      if (!def.default) {
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '— เลือก —';
+        input.appendChild(blank);
+      }
+      (def.options || []).forEach((item) => {
+        const option = document.createElement('option');
+        option.value = item.value;
+        option.textContent = item.label;
+        input.appendChild(option);
+      });
     } else {
       input = document.createElement('input');
       input.type = def.kind === 'date' ? 'date' : 'text';
@@ -461,7 +475,7 @@ window.sarabanEditor = function (element) {
     }
     input.id = fieldId(def.name);
     input.name = def.name;
-    input.value = typeof value === 'string' ? value : '';
+    input.value = typeof value === 'string' ? value : (def.default || '');
     if (def.placeholder) input.placeholder = def.placeholder;
     input.addEventListener('input', () => {
       const before = state.data[def.name];
@@ -699,7 +713,7 @@ window.sarabanEditor = function (element) {
     state.garuda = result.data.garuda;
     state.converterReady = result.data.converter.ready;
     refs.title.textContent = (doc.id ? 'แก้ไข' : 'ร่าง') + state.form.label;
-    refs.subtitle.textContent = 'แบบที่ ' + state.form.code + ' ตามระเบียบงานสารบรรณ ข้อ ' + state.form.clause;
+    refs.subtitle.textContent = (state.form.code ? 'แบบที่ ' + state.form.code + ' ' : '') + 'ตามระเบียบงานสารบรรณ ข้อ ' + state.form.clause;
     const notices = [...result.data.converter.messages];
     if (!state.garuda) notices.push('ยังไม่ได้ตั้งตราครุฑ ตัวอย่างแสดงเป็นกรอบ และไฟล์ที่ส่งออกจะไม่มีครุฑ');
     sarabanNotices(refs.notices, notices);

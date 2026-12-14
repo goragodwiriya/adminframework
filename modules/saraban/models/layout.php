@@ -83,6 +83,30 @@ class Model
             case 'announcement':
                 $blocks = self::proclamation($data, 'announcement');
                 break;
+            case 'stamped':
+                $blocks = self::stamped($data);
+                break;
+            case 'regulation':
+                $blocks = self::rules($data, 'ระเบียบ');
+                break;
+            case 'bylaw':
+                $blocks = self::rules($data, 'ข้อบังคับ');
+                break;
+            case 'statement':
+                $blocks = self::publicity($data, 'แถลงการณ์', true);
+                break;
+            case 'news':
+                $blocks = self::publicity($data, 'ข่าว', false);
+                break;
+            case 'certificate':
+                $blocks = self::certificate($data);
+                break;
+            case 'minutes':
+                $blocks = self::minutes($data);
+                break;
+            case 'memo':
+                $blocks = self::memo($data);
+                break;
             default:
                 $blocks = [];
         }
@@ -157,21 +181,7 @@ class Model
         $blocks = array_merge($blocks, self::signature($d));
 
         // ส่วนราชการเจ้าของเรื่องและช่องทางติดต่อ — เว้น 3 บรรทัดหลังตำแหน่ง
-        for ($i = 0; $i < 3; ++$i) {
-            $blocks[] = self::p([]);
-        }
-        $contact = [];
-        $contact[] = [self::value($d, 'owner_unit', 'ส่วนราชการเจ้าของเรื่อง')];
-        $contact[] = [self::t('โทร. '), self::value($d, 'phone', 'หมายเลขโทรศัพท์')];
-        if ($d['fax'] !== '') {
-            $contact[] = [self::t('โทรสาร '.$d['fax'])];
-        }
-        if ($d['email'] !== '') {
-            $contact[] = [self::t('ไปรษณีย์อิเล็กทรอนิกส์ '.$d['email'])];
-        }
-        foreach ($contact as $i => $runs) {
-            $blocks[] = self::p($runs, ['keepNext' => $i < count($contact) - 1]);
-        }
+        $blocks = array_merge($blocks, self::contact($d));
         $copies = Forms::lines($d['copy_to']);
         if (!empty($copies)) {
             $list = self::itemList('สำเนาส่ง', 23, $copies);
@@ -253,8 +263,7 @@ class Model
             $blocks[] = self::p([self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่คำสั่ง')], ['align' => 'center']);
         }
         $blocks[] = self::p([self::t('เรื่อง '), self::value($d, 'subject', 'เรื่อง')], ['align' => 'center']);
-        // เส้นคั่นสั้นกึ่งกลาง (กว้าง 40 มม.)
-        $blocks[] = self::p([], ['border' => 'bottom', 'ind' => ['left' => 60, 'right' => 60], 'line' => 8]);
+        $blocks[] = self::separator();
 
         $body = self::body($d, ['body']);
         if (!empty($body)) {
@@ -281,6 +290,344 @@ class Model
         );
 
         return array_merge($blocks, self::signature($d));
+    }
+
+    /**
+     * ส่วนราชการเจ้าของเรื่อง โทร. โทรสาร อีเมล — เว้น 3 บรรทัดก่อน
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function contact($d)
+    {
+        $blocks = [];
+        for ($i = 0; $i < 3; ++$i) {
+            $blocks[] = self::p([]);
+        }
+        $contact = [];
+        $contact[] = [self::value($d, 'owner_unit', 'ส่วนราชการเจ้าของเรื่อง')];
+        $contact[] = [self::t('โทร. '), self::value($d, 'phone', 'หมายเลขโทรศัพท์')];
+        if (isset($d['fax']) && $d['fax'] !== '') {
+            $contact[] = [self::t('โทรสาร '.$d['fax'])];
+        }
+        if (isset($d['email']) && $d['email'] !== '') {
+            $contact[] = [self::t('ไปรษณีย์อิเล็กทรอนิกส์ '.$d['email'])];
+        }
+        foreach ($contact as $i => $runs) {
+            $blocks[] = self::p($runs, ['keepNext' => $i < count($contact) - 1]);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * หนังสือประทับตรา (แบบที่ 3) — ไม่มีคำขึ้นต้น คำลงท้าย และการลงชื่อเต็ม
+     * ส่วนราชการที่ส่งเริ่มที่กึ่งกลางครุฑ เว้นที่ให้ประทับตราและลงชื่อย่อกำกับตรา แล้วตามด้วยวันที่
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function stamped($d)
+    {
+        $blocks = [];
+        $blocks[] = self::spacer(15, [self::garuda(30, 'center', 15)]);
+        $blocks[] = self::p([self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่หนังสือ')]);
+        $blocks[] = self::p([self::t('ถึง '), self::value($d, 'recipient', 'ผู้รับ')], ['before' => 6]);
+        $blocks = array_merge($blocks, self::body($d, ['body']));
+        $last = count($blocks) - 1;
+        $blocks[$last]['keepNext'] = true;
+        $blocks[] = self::p([self::value($d, 'agency', 'ส่วนราชการที่ส่งหนังสือออก')], [
+            'ind' => ['left' => self::CENTER_COLUMN],
+            'before' => 24,
+            'keepNext' => true
+        ]);
+        // ที่ประทับตราชื่อส่วนราชการและลงชื่อย่อกำกับตรา
+        for ($i = 0; $i < 2; ++$i) {
+            $blocks[] = self::p([], ['keepNext' => true]);
+        }
+        $blocks[] = self::p([self::date($d, 'doc_date')], ['ind' => ['left' => self::CENTER_COLUMN]]);
+
+        return array_merge($blocks, self::contact($d));
+    }
+
+    /**
+     * ระเบียบ (แบบที่ 5) และข้อบังคับ (แบบที่ 6)
+     *
+     * ข้อ 1 ชื่อ ข้อ 2 วันใช้บังคับ ข้อถัดไปตามที่ผู้ใช้พิมพ์ ข้อสุดท้ายผู้รักษาการ ระบบเรียงเลขให้
+     *
+     * @param array $d
+     * @param string $word ระเบียบ | ข้อบังคับ
+     *
+     * @return array
+     */
+    private static function rules($d, $word)
+    {
+        $year = Forms::isDate($d['doc_date']) ? (string) ((int) substr($d['doc_date'], 0, 4) + 543) : '';
+        $blocks = [];
+        $blocks[] = self::spacer(27, [self::garuda(30, 'center', 15)]);
+        $blocks[] = self::p([self::t($word), self::value($d, 'agency', 'ชื่อส่วนราชการ')], ['align' => 'center']);
+        $blocks[] = self::p([self::t('ว่าด้วย'), self::value($d, 'subject', 'ชื่อเรื่อง')], ['align' => 'center']);
+        if ($d['issue_no'] !== '') {
+            $blocks[] = self::p([self::t('(ฉบับที่ '.$d['issue_no'].')')], ['align' => 'center']);
+        }
+        $blocks[] = self::p([self::t('พ.ศ. '), $year === '' ? self::hole('ปี') : self::t($year)], ['align' => 'center']);
+        $blocks[] = self::separator();
+
+        // เหตุผลและฐานอำนาจ ปิดท้ายด้วย "จึงวาง...ไว้ ดังต่อไปนี้"
+        $preamble = Forms::lines($d['preamble']);
+        if (empty($preamble)) {
+            $blocks[] = self::p([self::hole('เหตุผลและฐานอำนาจ')], ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 12]);
+        } else {
+            $last = count($preamble) - 1;
+            if (!preg_match('/ดังต่อไปนี้\s*$/u', $preamble[$last])) {
+                $preamble[$last] .= ' จึงวาง'.$word.'ไว้ ดังต่อไปนี้';
+            }
+            foreach ($preamble as $i => $line) {
+                $blocks[] = self::para([self::t($line)], $i === 0 ? 12 : 0);
+            }
+        }
+
+        $name = $word.($d['agency'] === '' ? '[ชื่อส่วนราชการ]' : $d['agency']).'ว่าด้วย'.($d['subject'] === '' ? '[ชื่อเรื่อง]' : $d['subject'])
+            .($d['issue_no'] !== '' ? ' (ฉบับที่ '.$d['issue_no'].')' : '').' พ.ศ. '.($year === '' ? '[ปี]' : $year);
+        $clauses = [];
+        $clauses[] = [[self::t($word.'นี้เรียกว่า “'.$name.'”')]];
+        $effective = isset($d['effective']) ? $d['effective'] : ['mode' => 'now', 'date' => ''];
+        if ($effective['mode'] === 'date') {
+            $date = Forms::thaiDate($effective['date'], true);
+            $clauses[] = [[self::t($word.'นี้ให้ใช้บังคับตั้งแต่วันที่ '), $date === '' ? self::hole('วันใช้บังคับ') : self::t($date), self::t(' เป็นต้นไป')]];
+        } else {
+            $clauses[] = [[self::t($word.'นี้ให้ใช้บังคับตั้งแต่วันถัดจากวันประกาศเป็นต้นไป')]];
+        }
+        $lines = Forms::lines($d['clauses']);
+        if (empty($lines)) {
+            $clauses[] = [[self::hole('ข้อความของ'.$word)]];
+        }
+        foreach ($lines as $line) {
+            if (Forms::isSubClause($line) && count($clauses) > 2) {
+                // ข้อย่อยต่อท้ายข้อหลักก่อนหน้า
+                $clauses[count($clauses) - 1][] = [self::t($line)];
+            } else {
+                $clauses[] = [[self::t($line)]];
+            }
+        }
+        $clauses[] = [[self::t('ให้'), self::value($d, 'caretaker', 'ผู้รักษาการ'), self::t('รักษาการตาม'.$word.'นี้')]];
+        foreach ($clauses as $n => $parts) {
+            foreach ($parts as $i => $runs) {
+                if ($i === 0) {
+                    $blocks[] = self::para(array_merge([self::t('ข้อ '.($n + 1).' ')], $runs), $n === 0 ? 6 : 0);
+                } else {
+                    $blocks[] = self::p($runs, ['align' => 'thaiDistribute', 'ind' => ['firstLine' => self::PARA_INDENT + 10]]);
+                }
+            }
+        }
+
+        // ข้อผู้รักษาการอยู่หน้าเดียวกับวันประกาศและผู้ลงนาม หน้าลงนามจึงไม่มีแต่ลายมือชื่อ
+        $blocks[count($blocks) - 1]['keepNext'] = true;
+        $date = Forms::thaiDate($d['doc_date'], true);
+        $blocks[] = self::p(
+            [self::t('ประกาศ ณ วันที่ '), $date === '' ? self::hole('วันที่') : self::t($date)],
+            ['ind' => ['left' => 60], 'before' => 12, 'keepNext' => true]
+        );
+
+        return array_merge($blocks, self::signature($d));
+    }
+
+    /**
+     * แถลงการณ์ (แบบที่ 8) และข่าว (แบบที่ 9) — ไม่มีการลงชื่อ ปิดท้ายด้วยส่วนราชการที่ออกและวันที่
+     * ข่าวไม่ใช้ตราครุฑ
+     *
+     * @param array $d
+     * @param string $word
+     * @param bool $garuda
+     *
+     * @return array
+     */
+    private static function publicity($d, $word, $garuda)
+    {
+        $blocks = [];
+        if ($garuda) {
+            $blocks[] = self::spacer(27, [self::garuda(30, 'center', 15)]);
+        }
+        $blocks[] = self::p([self::t($word), self::value($d, 'agency', 'ชื่อส่วนราชการ')], ['align' => 'center']);
+        $blocks[] = self::p([self::t('เรื่อง '), self::value($d, 'subject', 'เรื่อง')], ['align' => 'center']);
+        if ($d['issue_no'] !== '') {
+            $blocks[] = self::p([self::t('ฉบับที่ '.$d['issue_no'])], ['align' => 'center']);
+        }
+        $blocks[] = self::separator();
+        $body = self::body($d, ['body']);
+        $body[0]['before'] = 12;
+        $blocks = array_merge($blocks, $body);
+        $blocks[count($blocks) - 1]['keepNext'] = true;
+        $blocks[] = self::p([self::value($d, 'issuer', 'ส่วนราชการที่ออก'.$word)], [
+            'align' => 'center',
+            'ind' => ['left' => 20],
+            'before' => 24,
+            'keepNext' => true
+        ]);
+        $blocks[] = self::p([self::date($d, 'doc_date')], ['align' => 'center', 'ind' => ['left' => 20]]);
+
+        return $blocks;
+    }
+
+    /**
+     * หนังสือรับรอง (แบบที่ 10)
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function certificate($d)
+    {
+        $blocks = [];
+        $blocks[] = self::spacer(15, [self::garuda(30, 'center', 15)]);
+        $address = Forms::lines($d['address']);
+        $blocks[] = self::p(
+            [self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่หนังสือ'), self::tab(), self::value($d, 'agency', 'ส่วนราชการ')],
+            ['tabs' => [self::tabStop(self::ADDRESS_COLUMN)]]
+        );
+        foreach ($address as $line) {
+            $blocks[] = self::p([self::t($line)], ['ind' => ['left' => self::ADDRESS_COLUMN]]);
+        }
+        $blocks[] = self::p([self::t('หนังสือรับรอง')], ['align' => 'center', 'before' => 12]);
+
+        $lines = Forms::lines($d['body']);
+        $first = array_shift($lines);
+        $runs = [self::t('หนังสือฉบับนี้ให้ไว้เพื่อรับรองว่า '), self::value($d, 'person', 'ผู้ได้รับการรับรอง'), self::t(' ')];
+        $runs[] = $first === null ? self::hole('ข้อความที่รับรอง') : self::t($first);
+        $blocks[] = self::para($runs, 12);
+        foreach ($lines as $line) {
+            $blocks[] = self::para([self::t($line)], 0);
+        }
+
+        $date = Forms::thaiDate($d['doc_date'], true);
+        $blocks[] = self::p(
+            [self::t('ให้ไว้ ณ วันที่ '), $date === '' ? self::hole('วันที่') : self::t($date)],
+            ['ind' => ['left' => 60], 'before' => 12, 'keepNext' => true]
+        );
+        $blocks = array_merge($blocks, self::signature($d));
+
+        if ($d['photo'] === 'yes') {
+            // ที่ติดรูปถ่ายและลายมือชื่อผู้ได้รับการรับรอง (มุมล่างซ้าย)
+            $blocks[] = self::p([self::t('(รูปถ่ายขนาด 4 x 6 ซม.')], ['before' => 12, 'keepNext' => true]);
+            $blocks[] = self::p([self::t('ประทับตราชื่อส่วนราชการ)')], ['keepNext' => true]);
+            for ($i = 0; $i < 2; ++$i) {
+                $blocks[] = self::p([], ['keepNext' => true]);
+            }
+            $blocks[] = self::p([self::t('ลายมือชื่อ'), self::tab()], ['tabs' => [self::tabStop(60, ['leader' => 'dot'])], 'keepNext' => true]);
+            $blocks[] = self::p([self::t('ผู้ได้รับการรับรอง')]);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * รายงานการประชุม (แบบที่ 11) — ไม่ใช้ตราครุฑ
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function minutes($d)
+    {
+        $blocks = [];
+        $blocks[] = self::p([self::t('รายงานการประชุม'), self::value($d, 'meeting', 'ชื่อการประชุม')], ['align' => 'center']);
+        $blocks[] = self::p([self::t('ครั้งที่ '), self::value($d, 'session_no', 'ครั้งที่')], ['align' => 'center']);
+        $date = Forms::thaiDate($d['doc_date']);
+        $blocks[] = self::p(
+            $date === '' ? [self::t('เมื่อ'), self::hole('วันที่ประชุม')] : [self::t('เมื่อวัน'.Forms::thaiWeekday($d['doc_date']).'ที่ '.$date)],
+            ['align' => 'center']
+        );
+        $blocks[] = self::p([self::t('ณ '), self::value($d, 'place', 'สถานที่')], ['align' => 'center']);
+        $blocks[] = self::separator();
+
+        $groups = [
+            'attendees' => 'ผู้มาประชุม',
+            'absentees' => 'ผู้ไม่มาประชุม',
+            'participants' => 'ผู้เข้าร่วมประชุม'
+        ];
+        foreach ($groups as $name => $title) {
+            $people = Forms::lines($d[$name]);
+            if (empty($people) && $name !== 'attendees') {
+                continue;
+            }
+            $blocks[] = self::p([self::t($title)], ['before' => 12, 'keepNext' => true]);
+            if (empty($people)) {
+                $blocks[] = self::p([self::hole('รายชื่อผู้มาประชุม')], ['ind' => ['left' => 20]]);
+            }
+            foreach ($people as $i => $person) {
+                $blocks[] = self::p([self::t(($i + 1).'.'), self::tab(), self::t($person)], [
+                    'ind' => ['left' => 20, 'hanging' => 10],
+                    'tabs' => [self::tabStop(20)]
+                ]);
+            }
+        }
+
+        $blocks[] = self::p([self::t('เริ่มประชุมเวลา '), self::value($d, 'start_time', 'เวลา'), self::t(' น.')], ['before' => 12]);
+        foreach (Forms::lines($d['body']) as $line) {
+            if (preg_match('/^ระเบียบวาระที่/u', $line)) {
+                // หัวข้อวาระ ชิดซ้าย ตัวหนา ผูกกับย่อหน้าถัดไป
+                $blocks[] = self::p([self::t($line, ['bold' => true])], ['before' => 12, 'keepNext' => true]);
+            } else {
+                $blocks[] = self::para([self::t($line)], 0);
+            }
+        }
+        if (trim($d['body']) === '') {
+            $blocks[] = self::para([self::hole('ระเบียบวาระและมติ')], 6);
+        }
+        $blocks[] = self::p([self::t('เลิกประชุมเวลา '), self::value($d, 'end_time', 'เวลา'), self::t(' น.')], ['before' => 12, 'keepNext' => true]);
+
+        $signer = $d;
+        $signer['signer_position'] = trim($d['signer_position']."\nผู้จดรายงานการประชุม");
+
+        return array_merge($blocks, self::signature($signer));
+    }
+
+    /**
+     * บันทึก (ข้อ 26) — ชื่อหรือตำแหน่งที่บันทึกถึง สาระสำคัญ ชื่อและตำแหน่ง วันที่ใต้ลายมือชื่อ
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function memo($d)
+    {
+        $blocks = [];
+        $blocks[] = self::salutation($d, 0);
+        if ($d['subject'] !== '') {
+            $blocks[] = self::label('เรื่อง', self::LABEL_COLUMN, [self::t($d['subject'])], 6);
+        }
+        $blocks = array_merge($blocks, self::body($d, ['body']));
+        $blocks[count($blocks) - 1]['keepNext'] = true;
+        $blocks = array_merge($blocks, self::signature($d));
+        $blocks[count($blocks) - 1]['keepNext'] = true;
+        $blocks[] = self::p([self::date($d, 'doc_date')], ['align' => 'center', 'ind' => ['left' => 20]]);
+
+        return $blocks;
+    }
+
+    /**
+     * เส้นคั่นสั้นกึ่งกลาง (กว้าง 40 มม.)
+     *
+     * @return array
+     */
+    private static function separator()
+    {
+        return self::p([], ['border' => 'bottom', 'ind' => ['left' => 60, 'right' => 60], 'line' => 8]);
+    }
+
+    /**
+     * ย่อหน้าเนื้อหา: ย่อ 2.5 ซม. กระจายแบบไทย
+     *
+     * @param array $runs
+     * @param float $before
+     *
+     * @return array
+     */
+    private static function para($runs, $before)
+    {
+        return self::p($runs, ['align' => 'thaiDistribute', 'ind' => ['firstLine' => self::PARA_INDENT], 'before' => $before]);
     }
 
     /**
