@@ -1,0 +1,33 @@
+<!-- แฟ้มหนังสือ (/saraban-case?id=N) — สถานะ ขั้นตอน ตัวอย่าง ประวัติ ไฟล์ และการส่ง (api/saraban/workflow/view)
+     ปุ่มคำสั่งมาจากรายการที่เซิร์ฟเวอร์อนุญาตให้ผู้ใช้คนนี้ทำในขั้นนี้เท่านั้น -->
+<div class="card-groups saraban saraban-case" data-script="sarabanCase">
+  <header>
+    <div>
+      <h1 class="icon-documents" data-ref="title">แฟ้มหนังสือ</h1>
+      <p data-ref="subtitle">กำลังโหลด…</p>
+    </div>
+    <div class="saraban-actions" data-ref="actions"></div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <ol class="saraban-steps" data-ref="steps" aria-label="ขั้นตอน"></ol>
+    <div class="saraban-panel saraban-act-form" data-ref="form" hidden></div>
+    <div class="saraban-case-grid">
+      <section class="saraban-case-side">
+        <dl class="saraban-facts" data-ref="facts"></dl>
+        <h2>ไฟล์</h2>
+        <ul class="saraban-files" data-ref="files"></ul>
+        <h2>การส่ง</h2>
+        <div data-ref="dispatches"></div>
+        <h2>ประวัติ</h2>
+        <ol class="saraban-history" data-ref="history"></ol>
+        <p><button type="button" class="btn icon-verify" data-ref="verify">ตรวจความครบถ้วน</button></p>
+        <ul class="saraban-notices" data-ref="verifyResult" hidden></ul>
+      </section>
+      <section class="saraban-preview-pane" aria-label="ตัวอย่างหนังสือ">
+        <div class="saraban-preview" data-ref="preview"></div>
+        <p class="saraban-preview-note">ตัวอย่างบนจอ ฉบับที่ลงนามแล้วให้เปิดไฟล์ PDF ฉบับลงนามในรายการไฟล์</p>
+      </section>
+    </div>
+  </div>
+</div>

@@ -1,7 +1,7 @@
 /**
  * modules/saraban/admin.js
  *
- * ระบบสารบรรณ (เฟส 1: เอกสารส่วนตัว)
+ * ระบบสารบรรณ (เฟส 1–3: เอกสารส่วนตัว ทะเบียนเลข และสารบรรณองค์กร)
  *
  * - route ของโมดูล
  * - sarabanOverview / sarabanChooser : หน้าเอกสารของฉัน และหน้าเลือกแบบ
@@ -10,6 +10,10 @@
  * - sarabanTemplates: คลังต้นแบบข้อความ (ใช้ ปักหมุด คัดลอก แชร์ ลบ)
  * - sarabanNumbers  : ทะเบียนเลข (ดู กรองตามทะเบียนและปี ยกเลิกเลขพร้อมเหตุผล)
  * - sarabanSettings : ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ ตราครุฑ และความพร้อมของตัวแปลง PDF
+ * - sarabanQueue    : งานรอฉันตามบทบาท (ผู้ตรวจ ผู้ลงนาม งานสารบรรณ) และหนังสือรับที่มอบหมาย
+ * - sarabanCase     : แฟ้มหนังสือ — ขั้นตอน ปุ่มคำสั่งที่เซิร์ฟเวอร์อนุญาต ไฟล์ การส่ง ประวัติ
+ * - sarabanIncoming : ทะเบียนรับ — ลงรับ เตือนรับซ้ำ มอบหมาย ปิดงาน ยกเลิกเลขรับ
+ * - sarabanArchive  : ทะเบียนส่งและคลัง
  *
  * ข้อความที่ผู้ใช้พิมพ์ไม่เคยผ่าน innerHTML — ใส่ด้วย textContent ทุกจุด
  */
@@ -44,6 +48,27 @@ EventManager.on('router:initialized', () => {
   RouterManager.register('/saraban-numbers', {
     template: 'saraban/numbers.html',
     title: 'ทะเบียนเลข',
+    requireAuth: true
+  });
+  RouterManager.register('/saraban-queue', {
+    template: 'saraban/queue.html',
+    title: 'งานรอฉัน',
+    requireAuth: true
+  });
+  RouterManager.register('/saraban-case', {
+    template: 'saraban/case.html',
+    title: 'แฟ้มหนังสือ',
+    requireAuth: true,
+    menuPath: '/saraban-queue'
+  });
+  RouterManager.register('/saraban-incoming', {
+    template: 'saraban/incoming.html',
+    title: 'ทะเบียนรับ',
+    requireAuth: true
+  });
+  RouterManager.register('/saraban-archive', {
+    template: 'saraban/archive.html',
+    title: 'ทะเบียนส่งและคลัง',
     requireAuth: true
   });
   RouterManager.register('/saraban-settings', {
@@ -142,6 +167,18 @@ function sarabanNotices(list, messages) {
   if (!list) return;
   list.replaceChildren(...messages.map((text) => sarabanEl('li', 'icon-warning', text)));
   list.hidden = messages.length === 0;
+}
+
+/**
+ * ขนาดไฟล์อ่านง่าย
+ *
+ * @param {number} bytes
+ * @returns {string}
+ */
+function sarabanSize(bytes) {
+  if (bytes >= 1048576) return (bytes / 1048576).toFixed(1) + ' MB';
+  if (bytes >= 1024) return Math.round(bytes / 1024) + ' KB';
+  return bytes + ' B';
 }
 
 /**
@@ -996,6 +1033,7 @@ window.sarabanEditor = function (element) {
     refs.pdf.disabled = busy || !state.converterReady;
     refs.pageCheck.disabled = busy || !state.converterReady;
     refs.saveTemplate.disabled = busy;
+    refs.submit.disabled = busy;
   };
 
   /**
@@ -1032,6 +1070,7 @@ window.sarabanEditor = function (element) {
     state.warnings = result.data.warnings;
     state.dirty = false;
     showChecks();
+    refs.enclosures.hidden = false;
     setState('บันทึกแล้ว ' + new Date().toLocaleTimeString('th-TH', {hour: '2-digit', minute: '2-digit'}), 'success');
     if (wasNew || asNew) {
       // ให้ลิงก์ของหน้าชี้ฉบับที่บันทึกแล้ว เปิดซ้ำหรือรีเฟรชได้ไม่หาย
@@ -1204,6 +1243,92 @@ window.sarabanEditor = function (element) {
   refs.showForm.addEventListener('click', () => showPane('form'));
   refs.showPreview.addEventListener('click', () => showPane('preview'));
 
+
+  /* ----- ส่งตรวจ ไฟล์แนบ ชั้นการเข้าถึง (เฟส 3) ----- */
+
+  const renderFiles = (files) => {
+    refs.enclosureCount.textContent = files.length ? '(' + files.length + ')' : '';
+    if (!files.length) {
+      refs.files.replaceChildren(sarabanEl('li', 'saraban-empty', 'ยังไม่มีไฟล์แนบ'));
+      return;
+    }
+    refs.files.replaceChildren(...files.map((file) => {
+      const li = sarabanEl('li');
+      const link = sarabanEl('a', '', file.name);
+      link.href = new URL('api/saraban/files/download?id=' + file.id, document.baseURI).toString();
+      link.target = '_blank';
+      link.rel = 'noopener';
+      li.appendChild(link);
+      li.appendChild(sarabanEl('span', 'saraban-hint', ' ' + sarabanSize(file.size)));
+      const remove = sarabanEl('button', 'btn btn-danger icon-delete', 'ลบ');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm('ลบไฟล์ ' + file.name + '?')) return;
+        const result = await sarabanPost('api/saraban/files/remove', {id: file.id});
+        if (!result.ok || !result.data) {
+          NotificationManager.error(result.message || 'ลบไฟล์ไม่สำเร็จ');
+          return;
+        }
+        renderFiles(result.data.files);
+      });
+      li.appendChild(remove);
+      return li;
+    }));
+  };
+
+  refs.upload.addEventListener('click', async () => {
+    const file = refs.file.files[0];
+    if (!file) {
+      NotificationManager.error('กรุณาเลือกไฟล์');
+      return;
+    }
+    if (state.dirty || state.id === 0) {
+      if (!(await save())) return;
+    }
+    const body = new FormData();
+    body.append('document_id', String(state.id));
+    body.append('file', file);
+    refs.upload.disabled = true;
+    const result = await sarabanPost('api/saraban/files/upload', body);
+    refs.upload.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'แนบไฟล์ไม่สำเร็จ');
+      return;
+    }
+    refs.file.value = '';
+    renderFiles(result.data.files);
+    NotificationManager.success(result.message || 'แนบไฟล์แล้ว');
+  });
+
+  refs.restricted.addEventListener('change', async () => {
+    if (state.id === 0 && !(await save())) {
+      refs.restricted.checked = !refs.restricted.checked;
+      return;
+    }
+    const result = await sarabanPost('api/saraban/workflow/access', {id: state.id, access: refs.restricted.checked ? 'restricted' : 'normal'});
+    if (!result.ok) {
+      refs.restricted.checked = !refs.restricted.checked;
+      NotificationManager.error(result.message || 'เปลี่ยนชั้นการเข้าถึงไม่สำเร็จ');
+      return;
+    }
+    NotificationManager.success(result.message);
+  });
+
+  refs.submit.addEventListener('click', async () => {
+    if (!(await ensureExportable())) return;
+    if (!window.confirm('ส่งหนังสือนี้ให้ผู้ตรวจ? หลังส่งแล้วแก้ไม่ได้จนกว่าจะดึงกลับหรือถูกตีกลับ')) return;
+    setBusy(true);
+    const result = await sarabanPost('api/saraban/workflow/act', {id: state.id, action: 'submit', expected_status: state.status});
+    setBusy(false);
+    if (!result.ok) {
+      NotificationManager.error(result.message || 'ส่งตรวจไม่สำเร็จ');
+      return;
+    }
+    NotificationManager.success(result.message || 'ส่งตรวจแล้ว');
+    state.dirty = false;
+    RouterManager.navigate('/saraban-case?id=' + state.id);
+  });
+
   /* ----- โหลด ----- */
 
   const params = query.get('id') ? {id: query.get('id')} : {type: query.get('type') || '', template: query.get('template') || ''};
@@ -1214,7 +1339,13 @@ window.sarabanEditor = function (element) {
       return;
     }
     const doc = result.data.document;
+    // ฉบับที่ส่งเข้าขั้นตอนแล้วแก้ไม่ได้ เปิดเป็นแฟ้มหนังสือแทน
+    if (doc.id && doc.editable === false) {
+      RouterManager.navigate('/saraban-case?id=' + doc.id);
+      return;
+    }
     state.id = doc.id;
+    state.status = doc.status || 'draft';
     state.type = doc.type;
     state.revision = doc.revision;
     state.data = doc.data;
@@ -1234,6 +1365,18 @@ window.sarabanEditor = function (element) {
     sarabanNotices(refs.notices, notices);
     refs.pdf.title = state.converterReady ? '' : 'ตัวแปลง PDF ยังไม่พร้อม';
     if (!state.converterReady) refs.pageCheck.title = 'ตัวแปลง PDF ยังไม่พร้อม';
+    if (doc.last_return) {
+      refs.returned.replaceChildren(
+        sarabanEl('strong', '', 'ถูกตีกลับให้แก้'),
+        sarabanEl('p', '', doc.last_return.reason),
+        sarabanEl('small', '', (doc.last_return.actor || '') + ' ' + doc.last_return.at)
+      );
+      refs.returned.hidden = false;
+    }
+    refs.enclosures.hidden = !doc.id;
+    refs.restricted.checked = doc.access === 'restricted';
+    renderFiles(doc.files || []);
+    if (doc.version_no > 1) refs.title.textContent += ' (รุ่น ' + doc.version_no + ')';
     buildForm();
     attachDirectory();
     loadTemplates();
@@ -1319,7 +1462,8 @@ window.sarabanSettings = function (element) {
     {name: 'fax', label: 'โทรสาร'},
     {name: 'email', label: 'ไปรษณีย์อิเล็กทรอนิกส์'},
     {name: 'digits', label: 'ตัวเลขในหนังสือ (ค่าเริ่มต้น)', kind: 'select', options: [['arabic', 'เลขอารบิก (1 2 3)'], ['thai', 'เลขไทย (๑ ๒ ๓)']]},
-    {name: 'signer_id', label: 'ผู้ลงนามประจำ', kind: 'select', hint: 'เติมให้ในฉบับใหม่ เปลี่ยนในแต่ละฉบับได้'}
+    {name: 'signer_id', label: 'ผู้ลงนามประจำ', kind: 'select', hint: 'เติมให้ในฉบับใหม่ เปลี่ยนในแต่ละฉบับได้'},
+    {name: 'number_first', label: 'ลำดับออกเลข', kind: 'select', options: [['0', 'ผู้มีอำนาจอนุมัติแล้ว งานสารบรรณจึงออกเลข'], ['1', 'ออกเลขก่อน แล้วผู้มีอำนาจอนุมัติ (ผู้อนุมัติเห็นเลขจริง)']]}
   ];
 
   const orgField = (def, value, onChange) => {
@@ -1492,4 +1636,852 @@ window.sarabanSettings = function (element) {
       NotificationManager.success('บันทึกข้อมูลหน่วยงานแล้ว');
     }
   });
+};
+
+/* ------------------------------------------------------------------ */
+/* เฟส 3: สารบรรณองค์กร (งานรอฉัน แฟ้มหนังสือ ทะเบียนรับ คลัง)          */
+/* ------------------------------------------------------------------ */
+
+/**
+ * รหัสกันส่งซ้ำ (กดซ้ำหรือเครือข่ายส่งซ้ำได้ผลครั้งเดียว)
+ *
+ * @returns {string}
+ */
+function sarabanRequestKey() {
+  if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+  return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 12);
+}
+
+/**
+ * select จากรายการ {value, text}
+ *
+ * @param {Array<{value: string, text: string}>} options
+ * @param {string} [selected]
+ * @returns {HTMLSelectElement}
+ */
+function sarabanSelect(options, selected) {
+  const select = document.createElement('select');
+  options.forEach((option) => {
+    const el = sarabanEl('option', '', option.text);
+    el.value = String(option.value);
+    if (String(option.value) === String(selected || '')) el.selected = true;
+    select.appendChild(el);
+  });
+  return select;
+}
+
+/**
+ * ช่องกรอกพร้อมป้าย
+ *
+ * @param {string} label
+ * @param {HTMLElement} control
+ * @param {string} [hint]
+ * @returns {HTMLLabelElement}
+ */
+function sarabanField(label, control, hint) {
+  const wrap = sarabanEl('label', 'saraban-field');
+  wrap.appendChild(sarabanEl('span', 'saraban-label', label));
+  wrap.appendChild(control);
+  if (hint) wrap.appendChild(sarabanEl('small', 'saraban-hint', hint));
+  return wrap;
+}
+
+/**
+ * วันเวลาแบบอ่านง่าย (ปี พ.ศ.)
+ *
+ * @param {?string} value YYYY-MM-DD[ HH:MM:SS]
+ * @returns {string}
+ */
+function sarabanWhen(value) {
+  if (!value) return '';
+  const match = /^(\d{4})-(\d{2})-(\d{2})(?:[ T](\d{2}):(\d{2}))?/.exec(value);
+  if (!match) return value;
+  const date = Number(match[3]) + '/' + Number(match[2]) + '/' + (Number(match[1]) + 543);
+  return match[4] ? date + ' ' + match[4] + ':' + match[5] + ' น.' : date;
+}
+
+/**
+ * ลิงก์เปิดไฟล์ (แท็บใหม่ ตรวจลายนิ้วมือที่เซิร์ฟเวอร์ทุกครั้ง)
+ *
+ * @param {{id: number, name: string}} file
+ * @returns {HTMLAnchorElement}
+ */
+function sarabanFileLink(file) {
+  const link = sarabanEl('a', '', file.name);
+  link.href = new URL('api/saraban/files/download?id=' + file.id, document.baseURI).toString();
+  link.target = '_blank';
+  link.rel = 'noopener';
+  return link;
+}
+
+/**
+ * ตารางเล็กสำหรับรายการ
+ *
+ * @param {string[]} headers
+ * @param {Array<Array<string|HTMLElement>>} rows
+ * @param {Array<string>} [rowClasses]
+ * @returns {HTMLElement}
+ */
+function sarabanTable(headers, rows, rowClasses) {
+  const wrap = sarabanEl('div', 'table-responsive');
+  const table = sarabanEl('table', 'saraban-number-table saraban-list-table');
+  const thead = sarabanEl('thead');
+  const head = sarabanEl('tr');
+  headers.forEach((text) => head.appendChild(sarabanEl('th', '', text)));
+  thead.appendChild(head);
+  table.appendChild(thead);
+  const tbody = sarabanEl('tbody');
+  rows.forEach((cells, index) => {
+    const tr = sarabanEl('tr', rowClasses && rowClasses[index] ? rowClasses[index] : '');
+    cells.forEach((cell, col) => {
+      const td = sarabanEl('td');
+      td.dataset.label = headers[col] || '';
+      if (cell instanceof Node) td.appendChild(cell);
+      else td.textContent = cell === null || cell === undefined ? '' : String(cell);
+      tr.appendChild(td);
+    });
+    tbody.appendChild(tr);
+  });
+  table.appendChild(tbody);
+  wrap.appendChild(table);
+  return wrap;
+}
+
+/**
+ * ลิงก์ภายในแอป (ใช้ RouterManager)
+ *
+ * @param {string} text
+ * @param {string} path
+ * @returns {HTMLAnchorElement}
+ */
+function sarabanLink(text, path) {
+  const link = sarabanEl('a', '', text);
+  link.href = path;
+  link.addEventListener('click', (event) => {
+    event.preventDefault();
+    RouterManager.navigate(path);
+  });
+  return link;
+}
+
+/* ----- งานรอฉัน ----- */
+
+window.sarabanQueue = function (element) {
+  const refs = sarabanRefs(element);
+
+  const docRow = (item) => [
+    sarabanLink(item.title || '(ไม่มีชื่อเรื่อง)', '/saraban-case?id=' + item.id),
+    item.type_label,
+    item.doc_no || '',
+    item.owner,
+    item.status_label,
+    sarabanWhen(item.status_at)
+  ];
+
+  const incomingRow = (item) => [
+    sarabanLink(item.subject, '/saraban-incoming?id=' + item.id),
+    item.receive_no,
+    item.sender,
+    item.urgency_label,
+    item.due_date ? sarabanWhen(item.due_date) + (item.overdue ? ' (เลยกำหนด)' : '') : ''
+  ];
+
+  const load = async () => {
+    refs.reload.disabled = true;
+    const result = await sarabanGet('api/saraban/workflow/queue');
+    refs.reload.disabled = false;
+    if (!result.ok || !result.data) {
+      sarabanNotices(refs.notices, [result.message || 'โหลดงานไม่สำเร็จ']);
+      return;
+    }
+    sarabanNotices(refs.notices, []);
+    const data = result.data;
+    refs.roles.textContent = data.role_labels.length
+      ? 'บทบาทของคุณ: ' + data.role_labels.join(' ') + (data.total ? ' งานค้าง ' + data.total + ' รายการ' : ' ไม่มีงานค้าง')
+      : (data.total ? 'งานค้าง ' + data.total + ' รายการ' : 'ไม่มีงานค้าง');
+    const sections = data.groups.filter((group) => group.items.length || group.key === 'mine').map((group) => {
+      const section = sarabanEl('section', 'saraban-queue-group');
+      section.appendChild(sarabanEl('h2', '', group.label + ' (' + group.items.length + ')'));
+      if (!group.items.length) {
+        section.appendChild(sarabanEl('p', 'saraban-empty', 'ไม่มีรายการ'));
+      } else if (group.key === 'incoming') {
+        section.appendChild(sarabanTable(['เรื่อง', 'เลขรับ', 'จาก', 'ความเร่งด่วน', 'กำหนดตอบ'],
+          group.items.map(incomingRow), group.items.map((item) => (item.overdue ? 'is-overdue' : ''))));
+      } else {
+        section.appendChild(sarabanTable(['เรื่อง', 'ชนิด', 'เลขที่', 'เจ้าของเรื่อง', 'ขั้นตอน', 'เมื่อ'], group.items.map(docRow)));
+      }
+      return section;
+    });
+    refs.groups.replaceChildren(...sections);
+  };
+
+  refs.reload.addEventListener('click', load);
+  load();
+};
+
+/* ----- แฟ้มหนังสือ ----- */
+
+window.sarabanCase = function (element) {
+  const refs = sarabanRefs(element);
+  const id = Number(new URLSearchParams(window.location.search).get('id')) || 0;
+  let current = null;
+  let busy = false;
+
+  const closeForm = () => {
+    refs.form.hidden = true;
+    refs.form.replaceChildren();
+  };
+
+  const run = async (action, extra = {}) => {
+    if (busy) return false;
+    busy = true;
+    element.querySelectorAll('[data-ref="actions"] button, [data-ref="form"] button').forEach((button) => {
+      button.disabled = true;
+    });
+    const result = await sarabanPost('api/saraban/workflow/act', {
+      id: current.document.id,
+      action,
+      expected_status: current.document.status,
+      ...extra
+    });
+    busy = false;
+    if (!result.ok) {
+      NotificationManager.error(result.message || 'ทำรายการไม่สำเร็จ');
+      render(current);
+      return false;
+    }
+    NotificationManager.success(result.message || 'บันทึกแล้ว');
+    closeForm();
+    if (!result.data || !result.data.case) {
+      RouterManager.navigate('/saraban-queue');
+      return true;
+    }
+    render(result.data.case);
+    return true;
+  };
+
+  const reasonForm = (entry) => {
+    const text = document.createElement('textarea');
+    text.rows = 3;
+    text.maxLength = 1000;
+    text.required = true;
+    const ok = sarabanEl('button', 'btn btn-primary', entry.label);
+    ok.type = 'button';
+    const cancel = sarabanEl('button', 'btn', 'ยกเลิก');
+    cancel.type = 'button';
+    cancel.addEventListener('click', closeForm);
+    ok.addEventListener('click', () => {
+      if (text.value.trim().length < 3) {
+        NotificationManager.error('กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร');
+        text.focus();
+        return;
+      }
+      run(entry.action, {reason: text.value.trim()});
+    });
+    const actions = sarabanEl('div', 'saraban-actions');
+    actions.append(ok, cancel);
+    refs.form.replaceChildren(
+      sarabanEl('h2', '', entry.label),
+      sarabanField(entry.action === 'return' ? 'เหตุผลที่ตีกลับ (เจ้าของเรื่องเห็นข้อความนี้)' : 'เหตุผลที่ต้องแก้หลังลงนาม', text),
+      actions
+    );
+    refs.form.hidden = false;
+    text.focus();
+  };
+
+  const sendForm = (entry) => {
+    const channel = sarabanSelect([{value: '', text: 'เลือกช่องทาง'}].concat(current.channels));
+    const recipient = document.createElement('input');
+    recipient.maxLength = 255;
+    const reference = document.createElement('input');
+    reference.maxLength = 255;
+    const sentAt = document.createElement('input');
+    sentAt.type = 'datetime-local';
+    const ok = sarabanEl('button', 'btn btn-primary', entry.label);
+    ok.type = 'button';
+    const cancel = sarabanEl('button', 'btn', 'ยกเลิก');
+    cancel.type = 'button';
+    cancel.addEventListener('click', closeForm);
+    const key = sarabanRequestKey();
+    ok.addEventListener('click', () => {
+      if (!channel.value || !recipient.value.trim()) {
+        NotificationManager.error('กรุณาเลือกช่องทางและระบุผู้รับ');
+        return;
+      }
+      run('send', {
+        request_key: key,
+        dispatch: {channel: channel.value, recipient: recipient.value.trim(), reference: reference.value.trim(), sent_at: sentAt.value}
+      });
+    });
+    const grid = sarabanEl('div', 'saraban-org');
+    grid.append(
+      sarabanField('ช่องทาง', channel),
+      sarabanField('ผู้รับ', recipient, 'ส่วนราชการหรือบุคคลที่ส่งถึง'),
+      sarabanField('หลักฐานการส่ง', reference, 'เช่น เลขพัสดุ เลขที่ในระบบปลายทาง'),
+      sarabanField('วันเวลาที่ส่ง', sentAt, 'เว้นว่าง = ตอนนี้')
+    );
+    const actions = sarabanEl('div', 'saraban-actions');
+    actions.append(ok, cancel);
+    refs.form.replaceChildren(sarabanEl('h2', '', entry.label), grid, actions);
+    refs.form.hidden = false;
+    channel.focus();
+  };
+
+  const onAction = (entry) => {
+    const doc = current.document;
+    if (entry.needs_reason) {
+      reasonForm(entry);
+      return;
+    }
+    if (entry.action === 'send') {
+      sendForm(entry);
+      return;
+    }
+    if (entry.action === 'sign') {
+      if (current.errors.length) {
+        NotificationManager.error('หนังสือยังไม่ครบ ลงนามไม่ได้');
+        return;
+      }
+      if (!window.confirm('ลงนามหนังสือ "' + doc.title + '" ' + (doc.doc_no ? 'ที่ ' + doc.doc_no : '') + '?\nระบบจะเก็บไฟล์ PDF ฉบับลงนามพร้อมลายนิ้วมือ แก้ไขภายหลังต้องเปิดรุ่นใหม่')) return;
+      run('sign', {content_hash: doc.content_hash});
+      return;
+    }
+    if (entry.action === 'number') {
+      if (!window.confirm('ออกเลขหนังสือให้ "' + doc.title + '"? เลขที่ออกแล้วไม่นำกลับมาใช้ซ้ำ')) return;
+      run('number', {request_key: sarabanRequestKey()});
+      return;
+    }
+    if (!window.confirm(entry.label + ' "' + doc.title + '"?')) return;
+    run(entry.action);
+  };
+
+  const renderSteps = () => {
+    const doc = current.document;
+    const order = current.order.map((step) => step.status);
+    const at = order.indexOf(doc.status === 'returned' ? 'draft' : doc.status);
+    refs.steps.replaceChildren(...current.order.map((step, index) => {
+      const li = sarabanEl('li', index < at ? 'is-done' : (index === at ? 'is-current' : ''), step.label);
+      if (index === at) li.setAttribute('aria-current', 'step');
+      return li;
+    }));
+  };
+
+  const renderFacts = () => {
+    const doc = current.document;
+    const facts = [
+      ['ชนิด', doc.type_label],
+      ['ขั้นตอน', doc.status_label + (doc.status_at ? ' เมื่อ ' + sarabanWhen(doc.status_at) : '')],
+      ['ขั้นถัดไป', doc.next_label || 'จบขั้นตอน'],
+      ['เลขที่', doc.doc_no || 'ยังไม่ออกเลข'],
+      ['ลงวันที่', doc.doc_date ? sarabanWhen(doc.doc_date) : ''],
+      ['เจ้าของเรื่อง', doc.owner],
+      ['แผนก', doc.department || 'ไม่ระบุ'],
+      ['ชั้นการเข้าถึง', doc.access === 'restricted' ? 'จำกัดเฉพาะผู้เกี่ยวข้อง' : 'ปกติ'],
+      ['รุ่น', String(doc.version_no) + ' (ฉบับแก้ที่ ' + doc.revision + ')']
+    ];
+    refs.facts.replaceChildren(...facts.flatMap(([label, value]) => [sarabanEl('dt', '', label), sarabanEl('dd', '', value)]));
+  };
+
+  const renderFiles = () => {
+    if (!current.files.length) {
+      refs.files.replaceChildren(sarabanEl('li', 'saraban-empty', 'ยังไม่มีไฟล์'));
+      return;
+    }
+    refs.files.replaceChildren(...current.files.map((file) => {
+      const li = sarabanEl('li', file.kind === 'signed' ? 'is-signed' : '');
+      li.appendChild(sarabanFileLink(file));
+      li.appendChild(sarabanEl('span', 'saraban-hint',
+        ' ' + (file.kind === 'signed' ? 'ฉบับลงนาม รุ่น ' + file.version_no : 'สิ่งที่ส่งมาด้วย') + ' ' + sarabanSize(file.size)));
+      return li;
+    }));
+  };
+
+  const renderDispatches = () => {
+    if (!current.dispatches.length) {
+      refs.dispatches.replaceChildren(sarabanEl('p', 'saraban-empty', 'ยังไม่มีการส่ง'));
+      return;
+    }
+    refs.dispatches.replaceChildren(sarabanTable(['ส่งเมื่อ', 'ช่องทาง', 'ถึง', 'หลักฐาน', 'ตอบรับ'], current.dispatches.map((item) => {
+      let ack = item.acknowledged_at ? sarabanWhen(item.acknowledged_at) + (item.ack_note ? ' ' + item.ack_note : '') : 'ยังไม่ตอบรับ';
+      if (!item.acknowledged_at && current.can_acknowledge) {
+        const button = sarabanEl('button', 'btn', 'บันทึกตอบรับ');
+        button.type = 'button';
+        button.addEventListener('click', async () => {
+          const note = window.prompt('หมายเหตุการตอบรับ (ถ้ามี) เช่น เลขรับของปลายทาง', '');
+          if (note === null) return;
+          button.disabled = true;
+          const result = await sarabanPost('api/saraban/workflow/acknowledge', {dispatch_id: item.id, note});
+          if (!result.ok) {
+            button.disabled = false;
+            NotificationManager.error(result.message || 'บันทึกไม่สำเร็จ');
+            return;
+          }
+          NotificationManager.success(result.message);
+          load();
+        });
+        ack = button;
+      }
+      return [sarabanWhen(item.sent_at), item.channel_label, item.recipient, item.reference || '', ack];
+    })));
+  };
+
+  const renderHistory = () => {
+    refs.history.replaceChildren(...current.history.map((event) => {
+      const li = sarabanEl('li');
+      li.appendChild(sarabanEl('strong', '', event.label));
+      li.appendChild(sarabanEl('span', '', ' ' + (event.actor || '') + ' ' + sarabanWhen(event.at)));
+      if (event.reason) li.appendChild(sarabanEl('p', '', event.reason));
+      return li;
+    }));
+  };
+
+  const render = (data) => {
+    current = data;
+    const doc = data.document;
+    refs.title.textContent = doc.title || '(ไม่มีชื่อเรื่อง)';
+    refs.subtitle.textContent = doc.type_label + (doc.doc_no ? ' ที่ ' + doc.doc_no : '') + ' · ' + doc.status_label;
+    const notices = [];
+    if (data.last_return && doc.status === 'returned') {
+      notices.push('ตีกลับโดย ' + (data.last_return.actor || '') + ': ' + data.last_return.reason);
+    }
+    if (data.errors.length && !['signed', 'sent', 'archived'].includes(doc.status)) {
+      notices.push('หนังสือยังไม่ครบ ' + data.errors.length + ' รายการ เจ้าของเรื่องต้องแก้ก่อนลงนาม');
+    }
+    sarabanNotices(refs.notices, notices);
+    const buttons = data.actions.map((entry) => {
+      const danger = entry.action === 'return' || entry.action === 'withdraw';
+      const button = sarabanEl('button', 'btn ' + (danger ? '' : 'btn-primary'), entry.label);
+      button.type = 'button';
+      button.addEventListener('click', () => onAction(entry));
+      return button;
+    });
+    if (doc.editable && doc.is_owner) {
+      buttons.unshift(sarabanLink('แก้ไขร่าง', '/saraban-edit?id=' + doc.id));
+      buttons[0].className = 'btn icon-edit';
+    }
+    refs.actions.replaceChildren(...buttons);
+    renderSteps();
+    renderFacts();
+    renderFiles();
+    renderDispatches();
+    renderHistory();
+    if (data.layout) sarabanRenderPreview(refs.preview, data.layout, data.garuda);
+    refs.verifyResult.hidden = true;
+  };
+
+  const load = async () => {
+    if (!id) {
+      sarabanNotices(refs.notices, ['ไม่ได้ระบุหนังสือ']);
+      return;
+    }
+    const result = await sarabanGet('api/saraban/workflow/view', {id});
+    if (!result.ok || !result.data) {
+      refs.subtitle.textContent = '';
+      sarabanNotices(refs.notices, [result.message || 'เปิดแฟ้มหนังสือไม่ได้']);
+      return;
+    }
+    closeForm();
+    render(result.data);
+  };
+
+  refs.verify.addEventListener('click', async () => {
+    refs.verify.disabled = true;
+    const result = await sarabanGet('api/saraban/workflow/verify', {id});
+    refs.verify.disabled = false;
+    if (!result.data) {
+      NotificationManager.error(result.message || 'ตรวจไม่สำเร็จ');
+      return;
+    }
+    const lines = result.data.ok
+      ? [result.message]
+      : result.data.problems;
+    refs.verifyResult.replaceChildren(...lines.map((text) => sarabanEl('li', result.data.ok ? 'icon-valid' : 'icon-warning', text)));
+    refs.verifyResult.hidden = false;
+  });
+
+  load();
+};
+
+/* ----- ทะเบียนรับ ----- */
+
+window.sarabanIncoming = function (element) {
+  const refs = sarabanRefs(element);
+  const state = {data: null, inputs: {}, key: '', detailId: Number(new URLSearchParams(window.location.search).get('id')) || 0};
+  let searchTimer = null;
+
+  const buildForm = () => {
+    const data = state.data;
+    const make = (name, type = 'text', max = 255) => {
+      const input = document.createElement('input');
+      input.type = type;
+      input.name = name;
+      if (type === 'text') input.maxLength = max;
+      state.inputs[name] = input;
+      return input;
+    };
+    const channel = sarabanSelect([{value: '', text: 'เลือกช่องทาง'}].concat(data.channels));
+    const urgency = sarabanSelect(data.urgencies, 'normal');
+    const access = sarabanSelect([{value: 'normal', text: 'ปกติ'}, {value: 'restricted', text: 'จำกัดเฉพาะผู้เกี่ยวข้อง'}], 'normal');
+    const note = document.createElement('textarea');
+    note.rows = 2;
+    note.maxLength = 1000;
+    Object.assign(state.inputs, {channel, urgency, access, note});
+    const received = make('received_at', 'datetime-local');
+    received.value = data.now;
+    const refDate = make('ref_date', 'date');
+    const due = make('due_date', 'date');
+    refs.fields.replaceChildren(
+      sarabanField('รับเมื่อ', received),
+      sarabanField('ช่องทาง', channel),
+      sarabanField('จาก', make('sender'), 'ส่วนราชการหรือบุคคลเจ้าของหนังสือ'),
+      sarabanField('ที่', make('ref_no', 'text', 100), 'เลขที่หนังสือของผู้ส่ง'),
+      sarabanField('ลงวันที่', refDate),
+      sarabanField('เรื่อง', make('subject')),
+      sarabanField('ถึง', make('recipient')),
+      sarabanField('ความเร่งด่วน', urgency),
+      sarabanField('กำหนดตอบ', due),
+      sarabanField('ชั้นการเข้าถึง', access),
+      sarabanField('หมายเหตุ', note)
+    );
+  };
+
+  const openForm = () => {
+    if (!refs.fields.childElementCount) buildForm();
+    state.key = sarabanRequestKey();
+    refs.duplicates.hidden = true;
+    refs.confirmDuplicate.hidden = true;
+    refs.form.hidden = false;
+    refs.detail.hidden = true;
+    state.inputs.channel.focus();
+  };
+
+  const closeForm = () => {
+    refs.form.hidden = true;
+    refs.form.reset();
+    if (state.data && state.inputs.received_at) state.inputs.received_at.value = state.data.now;
+  };
+
+  const submit = async (allowDuplicate) => {
+    const body = {request_key: state.key};
+    Object.entries(state.inputs).forEach(([name, input]) => {
+      body[name] = input.value;
+    });
+    if (allowDuplicate) body.allow_duplicate = 1;
+    refs.submit.disabled = true;
+    refs.confirmDuplicate.disabled = true;
+    const result = await sarabanPost('api/saraban/incoming/receive', body);
+    refs.submit.disabled = false;
+    refs.confirmDuplicate.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'ลงรับไม่สำเร็จ');
+      return;
+    }
+    if (result.data.duplicate) {
+      sarabanNotices(refs.duplicates, [result.message].concat(result.data.duplicates.map((item) =>
+        'เลขรับ ' + item.receive_no + ' รับเมื่อ ' + sarabanWhen(item.received_at) + ' จาก ' + item.sender + ' เรื่อง ' + item.subject)));
+      refs.confirmDuplicate.hidden = false;
+      return;
+    }
+    NotificationManager.success(result.message || 'ลงรับแล้ว');
+    closeForm();
+    await load();
+    showDetail(result.data.item.id);
+  };
+
+  const action = async (url, body, okMessage) => {
+    const result = await sarabanPost(url, body);
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'บันทึกไม่สำเร็จ');
+      return;
+    }
+    NotificationManager.success(result.message || okMessage);
+    renderDetail(result.data);
+    load();
+  };
+
+  const renderDetail = (detail) => {
+    const item = detail.item;
+    const nodes = [];
+    const head = sarabanEl('div', 'saraban-detail-head');
+    head.appendChild(sarabanEl('h2', '', 'เลขรับ ' + item.receive_no + ' ' + item.subject));
+    const close = sarabanEl('button', 'btn', 'ปิด');
+    close.type = 'button';
+    close.addEventListener('click', () => {
+      refs.detail.hidden = true;
+      state.detailId = 0;
+    });
+    head.appendChild(close);
+    nodes.push(head);
+    const facts = [
+      ['สถานะ', item.status_label + (item.overdue ? ' (เลยกำหนดตอบ)' : '')],
+      ['รับเมื่อ', sarabanWhen(item.received_at) + ' ' + item.channel_label],
+      ['จาก', item.sender],
+      ['ที่', item.ref_no || ''],
+      ['ลงวันที่', sarabanWhen(item.ref_date)],
+      ['ถึง', item.recipient || ''],
+      ['ความเร่งด่วน', item.urgency_label],
+      ['ผู้รับผิดชอบ', item.assignee || 'ยังไม่มอบหมาย'],
+      ['กำหนดตอบ', sarabanWhen(item.due_date)],
+      ['ชั้นการเข้าถึง', item.access === 'restricted' ? 'จำกัดเฉพาะผู้เกี่ยวข้อง' : 'ปกติ']
+    ];
+    const dl = sarabanEl('dl', 'saraban-facts');
+    facts.forEach(([label, value]) => dl.append(sarabanEl('dt', '', label), sarabanEl('dd', '', value)));
+    nodes.push(dl);
+    if (detail.reply) {
+      const p = sarabanEl('p', '', 'หนังสือตอบ: ');
+      p.appendChild(sarabanLink((detail.reply.doc_no ? detail.reply.doc_no + ' ' : '') + detail.reply.title + ' (' + detail.reply.status_label + ')', '/saraban-case?id=' + detail.reply.id));
+      nodes.push(p);
+    }
+
+    // ไฟล์ (ภาพสแกนหนังสือรับ)
+    nodes.push(sarabanEl('h3', '', 'ไฟล์'));
+    const files = sarabanEl('ul', 'saraban-files');
+    if (!detail.files.length) files.appendChild(sarabanEl('li', 'saraban-empty', 'ยังไม่มีไฟล์'));
+    detail.files.forEach((file) => {
+      const li = sarabanEl('li');
+      li.appendChild(sarabanFileLink(file));
+      li.appendChild(sarabanEl('span', 'saraban-hint', ' ' + sarabanSize(file.size)));
+      if (detail.can_attach) {
+        const remove = sarabanEl('button', 'btn btn-danger', 'ลบ');
+        remove.type = 'button';
+        remove.addEventListener('click', async () => {
+          if (!window.confirm('ลบไฟล์ ' + file.name + '?')) return;
+          const result = await sarabanPost('api/saraban/files/remove', {id: file.id});
+          if (!result.ok) {
+            NotificationManager.error(result.message || 'ลบไฟล์ไม่สำเร็จ');
+            return;
+          }
+          showDetail(item.id);
+        });
+        li.appendChild(remove);
+      }
+      files.appendChild(li);
+    });
+    nodes.push(files);
+    if (detail.can_attach) {
+      const input = document.createElement('input');
+      input.type = 'file';
+      input.accept = '.pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.odt,.ods';
+      const upload = sarabanEl('button', 'btn icon-upload', 'แนบไฟล์');
+      upload.type = 'button';
+      upload.addEventListener('click', async () => {
+        if (!input.files[0]) {
+          NotificationManager.error('กรุณาเลือกไฟล์');
+          return;
+        }
+        const body = new FormData();
+        body.append('incoming_id', String(item.id));
+        body.append('file', input.files[0]);
+        upload.disabled = true;
+        const result = await sarabanPost('api/saraban/files/upload', body);
+        upload.disabled = false;
+        if (!result.ok) {
+          NotificationManager.error(result.message || 'แนบไฟล์ไม่สำเร็จ');
+          return;
+        }
+        NotificationManager.success(result.message || 'แนบไฟล์แล้ว');
+        showDetail(item.id);
+      });
+      const row = sarabanEl('div', 'saraban-actions');
+      row.append(input, upload);
+      nodes.push(row);
+    }
+
+    // มอบหมาย
+    if (detail.can_assign) {
+      const user = sarabanSelect([{value: '', text: 'เลือกผู้รับผิดชอบ'}].concat(detail.assignees.map((u) => ({value: u.id, text: u.name}))), item.assigned_to || '');
+      const due = document.createElement('input');
+      due.type = 'date';
+      due.value = item.due_date || '';
+      const note = document.createElement('input');
+      note.maxLength = 255;
+      const assign = sarabanEl('button', 'btn btn-primary', item.assigned_to ? 'มอบหมายใหม่' : 'มอบหมาย');
+      assign.type = 'button';
+      assign.addEventListener('click', () => {
+        if (!user.value) {
+          NotificationManager.error('กรุณาเลือกผู้รับผิดชอบ');
+          return;
+        }
+        action('api/saraban/incoming/assign', {id: item.id, user_id: Number(user.value), due_date: due.value, note: note.value}, 'มอบหมายแล้ว');
+      });
+      const box = sarabanEl('div', 'saraban-org');
+      box.append(sarabanField('ผู้รับผิดชอบ', user), sarabanField('กำหนดตอบ', due), sarabanField('คำสั่งการ', note));
+      const row = sarabanEl('div', 'saraban-actions');
+      row.appendChild(assign);
+      nodes.push(sarabanEl('h3', '', 'มอบหมาย'), box, row);
+    }
+
+    // ปิดงาน
+    if (detail.can_close) {
+      const reply = document.createElement('input');
+      reply.type = 'number';
+      reply.min = '1';
+      const note = document.createElement('input');
+      note.maxLength = 1000;
+      const done = sarabanEl('button', 'btn btn-primary', 'ปิดงาน');
+      done.type = 'button';
+      done.addEventListener('click', () => {
+        if (!reply.value && note.value.trim().length < 3) {
+          NotificationManager.error('ระบุหนังสือตอบ หรือบันทึกการดำเนินการอย่างน้อย 3 ตัวอักษร');
+          return;
+        }
+        action('api/saraban/incoming/close', {id: item.id, reply_document_id: Number(reply.value) || 0, note: note.value}, 'ปิดงานแล้ว');
+      });
+      const box = sarabanEl('div', 'saraban-org');
+      box.append(
+        sarabanField('หนังสือตอบ (รหัสเอกสาร)', reply, 'ดูรหัสได้จากที่อยู่หน้าแฟ้มหนังสือ ?id='),
+        sarabanField('บันทึกการดำเนินการ', note)
+      );
+      const row = sarabanEl('div', 'saraban-actions');
+      row.appendChild(done);
+      nodes.push(sarabanEl('h3', '', 'ปิดงาน'), box, row);
+    }
+
+    if (detail.can_cancel) {
+      const cancel = sarabanEl('button', 'btn btn-danger', 'ยกเลิกเลขรับ');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => {
+        const reason = window.prompt('เหตุผลที่ยกเลิก (เลขรับนี้จะไม่ถูกนำกลับมาใช้)', '');
+        if (reason === null) return;
+        if (reason.trim().length < 3) {
+          NotificationManager.error('กรุณาระบุเหตุผลอย่างน้อย 3 ตัวอักษร');
+          return;
+        }
+        action('api/saraban/incoming/cancel', {id: item.id, reason: reason.trim()}, 'ยกเลิกแล้ว');
+      });
+      const row = sarabanEl('div', 'saraban-actions');
+      row.appendChild(cancel);
+      nodes.push(row);
+    }
+
+    nodes.push(sarabanEl('h3', '', 'ประวัติ'));
+    const history = sarabanEl('ol', 'saraban-history');
+    detail.history.forEach((event) => {
+      const li = sarabanEl('li');
+      li.appendChild(sarabanEl('strong', '', event.label));
+      li.appendChild(sarabanEl('span', '', ' ' + (event.actor || '') + ' ' + sarabanWhen(event.at)));
+      if (event.reason) li.appendChild(sarabanEl('p', '', event.reason));
+      history.appendChild(li);
+    });
+    nodes.push(history);
+    refs.detail.replaceChildren(...nodes);
+    refs.detail.hidden = false;
+  };
+
+  const showDetail = async (itemId) => {
+    const result = await sarabanGet('api/saraban/incoming/view', {id: itemId});
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'เปิดรายการไม่ได้');
+      return;
+    }
+    state.detailId = itemId;
+    renderDetail(result.data);
+    refs.detail.scrollIntoView({block: 'start', behavior: 'smooth'});
+  };
+
+  const renderList = () => {
+    const items = state.data.items;
+    if (!items.length) {
+      refs.list.replaceChildren(sarabanEl('p', 'saraban-empty', 'ไม่มีหนังสือรับ'));
+      return;
+    }
+    refs.list.replaceChildren(sarabanTable(['เลขรับ', 'รับเมื่อ', 'จาก', 'เรื่อง', 'ผู้รับผิดชอบ', 'สถานะ'], items.map((item) => {
+      const open = sarabanEl('a', '', item.subject);
+      open.href = '#';
+      open.addEventListener('click', (event) => {
+        event.preventDefault();
+        showDetail(item.id);
+      });
+      return [item.receive_no, sarabanWhen(item.received_at), item.sender, open, item.assignee || '', item.status_label + (item.overdue ? ' เลยกำหนด' : '')];
+    }), items.map((item) => [item.status === 'cancelled' ? 'is-cancelled' : '', item.overdue ? 'is-overdue' : ''].join(' ').trim())));
+  };
+
+  const load = async () => {
+    const result = await sarabanGet('api/saraban/incoming', {status: refs.status.value, search: refs.search.value.trim()});
+    if (!result.ok || !result.data) {
+      sarabanNotices(refs.notices, [result.message || 'โหลดทะเบียนรับไม่สำเร็จ']);
+      return;
+    }
+    sarabanNotices(refs.notices, []);
+    const first = !state.data;
+    state.data = result.data;
+    if (first) {
+      result.data.statuses.forEach((option) => {
+        const el = sarabanEl('option', '', option.text);
+        el.value = option.value;
+        refs.status.appendChild(el);
+      });
+      refs.new.hidden = !result.data.can_receive;
+    }
+    renderList();
+  };
+
+  refs.new.addEventListener('click', openForm);
+  refs.cancel.addEventListener('click', closeForm);
+  refs.form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    submit(false);
+  });
+  refs.confirmDuplicate.addEventListener('click', () => submit(true));
+  refs.status.addEventListener('change', load);
+  refs.search.addEventListener('input', () => {
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(load, 350);
+  });
+
+  load().then(() => {
+    if (state.detailId) showDetail(state.detailId);
+  });
+};
+
+/* ----- ทะเบียนส่งและคลัง ----- */
+
+window.sarabanArchive = function (element) {
+  const refs = sarabanRefs(element);
+  let first = true;
+  let timer = null;
+
+  const load = async () => {
+    const result = await sarabanGet('api/saraban/workflow/archive', {
+      status: refs.status.value || '',
+      year: refs.year.value || '',
+      search: refs.search.value.trim()
+    });
+    if (!result.ok || !result.data) {
+      sarabanNotices(refs.notices, [result.message || 'โหลดคลังไม่สำเร็จ']);
+      return;
+    }
+    sarabanNotices(refs.notices, []);
+    const data = result.data;
+    if (first) {
+      first = false;
+      data.statuses.forEach((option) => {
+        const el = sarabanEl('option', '', option.text);
+        el.value = option.value;
+        refs.status.appendChild(el);
+      });
+    }
+    refs.scope.textContent = 'พบ ' + data.total + ' ฉบับ' + (data.total >= 500 ? ' (แสดง 500 ฉบับล่าสุด กรองเพิ่มเพื่อดูฉบับเก่า)' : '');
+    if (!data.items.length) {
+      refs.list.replaceChildren(sarabanEl('p', 'saraban-empty', 'ไม่พบหนังสือ'));
+      return;
+    }
+    refs.list.replaceChildren(sarabanTable(['เลขที่', 'ลงวันที่', 'เรื่อง', 'ชนิด', 'เจ้าของเรื่อง', 'ขั้นตอน'], data.items.map((item) => [
+      item.doc_no || '',
+      sarabanWhen(item.doc_date),
+      sarabanLink(item.title || '(ไม่มีชื่อเรื่อง)', '/saraban-case?id=' + item.id),
+      item.type_label,
+      item.owner,
+      item.status_label
+    ])));
+  };
+
+  const later = () => {
+    clearTimeout(timer);
+    timer = setTimeout(load, 350);
+  };
+  refs.status.addEventListener('change', load);
+  refs.year.addEventListener('input', later);
+  refs.search.addEventListener('input', later);
+  load();
 };

@@ -57,7 +57,8 @@ function check($name, $ok, $detail = '')
 {
     global $results;
     $results[$ok ? 'pass' : 'fail']++;
-    echo ($ok ? '  PASS ' : '  FAIL ').$name.($detail !== '' ? ' — '.$detail : '')."\n";
+    // รายละเอียดพิมพ์เฉพาะเมื่อไม่ผ่าน (คำตอบ API ยาวมาก)
+    echo ($ok ? '  PASS ' : '  FAIL ').$name.(!$ok && $detail !== '' ? ' — '.mb_substr($detail, 0, 800) : '')."\n";
 
     return $ok;
 }
@@ -1110,6 +1111,308 @@ if (!$useDb) {
             check('ผู้ดูแลยกเลิกเลขได้ และช่อง "ที่" กลับเป็นรหัสหน่วยงาน', $r['code'] === 200 && $stored->data['doc_no'] === $unitB.'/' && Numbers::forDocument($numDoc) === null, $r['body']);
             $r = $call($num, 'issue', 'POST', $owner, [], ['id' => $numDoc, 'request_key' => 'test-api-3-'.$unitA]);
             check('ออกเลขใหม่หลังยกเลิกได้เลขถัดไป', $r['code'] === 200 && $r['json']['data']['doc_no'] === $unitB.'/3');
+
+            // ---------------------------------------------------------------- 11. ขั้นตอนงาน
+            section('11) ขั้นตอนงาน บทบาท และไฟล์ฉบับลงนาม');
+            $wf = 'Saraban\\Workflow\\Controller';
+            $deptA = 'T'.bin2hex(random_bytes(3));
+            $deptB = 'U'.bin2hex(random_bytes(3));
+            $wfUnit = 'ทดสอบงาน '.bin2hex(random_bytes(3));
+            $testUnits[] = $wfUnit;
+            $testUnits[] = $deptA;
+            $testUnits[] = $deptB;
+            $setDept = function ($label, $dept) use ($db, &$users) {
+                $db->insert('user_meta', ['member_id' => $users[$label], 'name' => 'department', 'value' => $dept]);
+            };
+            $writer = $makeUser('writer', 'can_use_saraban');
+            $setDept('writer', $deptA);
+            $reviewer = $makeUser('reviewer', 'can_use_saraban,saraban_review');
+            $setDept('reviewer', $deptA);
+            $signer = $makeUser('signer', 'can_use_saraban,saraban_sign');
+            $setDept('signer', $deptA);
+            $clerk = $makeUser('clerk', 'can_use_saraban,saraban_clerk');
+            $setDept('clerk', $deptA);
+            $reviewerB = $makeUser('reviewerb', 'can_use_saraban,saraban_review');
+            $setDept('reviewerb', $deptB);
+            $clerkB = $makeUser('clerkb', 'can_use_saraban,saraban_clerk');
+            $setDept('clerkb', $deptB);
+            $auditor = $makeUser('auditor', 'can_use_saraban,saraban_audit');
+            $setDept('auditor', $deptB);
+            $wfData = ['doc_no' => $wfUnit.'/'] + samples()['external'];
+            $act = function ($token, $id, $action, array $extra = []) use ($call, $wf) {
+                return $call($wf, 'act', 'POST', $token, [], ['id' => $id, 'action' => $action] + $extra);
+            };
+            $status = function ($id) {
+                $row = \Saraban\Workflow\Model::load($id);
+
+                return $row ? $row->status : null;
+            };
+            $actions = function ($token, $id) use ($call, $wf) {
+                $r = $call($wf, 'view', 'GET', $token, ['id' => $id]);
+
+                return $r['code'] === 200 ? array_column($r['json']['data']['actions'], 'action') : null;
+            };
+
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $wfData]);
+            $wfDoc = (int) $r['json']['data']['id'];
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => ['subject' => 'ยังไม่ครบ']]);
+            $wfBad = (int) $r['json']['data']['id'];
+            check('ร่างใหม่มีสถานะร่าง แผนกยังว่าง', $status($wfDoc) === 'draft');
+            $r = $call($wf, 'view', 'GET', $reviewer, ['id' => $wfDoc]);
+            check('ร่างเป็นงานส่วนตัว ผู้ตรวจในแผนกยังไม่เห็น (404)', $r['code'] === 404);
+            $r = $act($reviewer, $wfDoc, 'submit');
+            check('ผู้อื่นส่งตรวจหนังสือของเจ้าของไม่ได้', $r['code'] === 404);
+            $r = $act($writer, $wfBad, 'submit');
+            check('ข้อมูลยังไม่ครบส่งตรวจไม่ได้ (422)', $r['code'] === 422);
+            $r = $act($writer, $wfDoc, 'submit', ['expected_status' => 'draft']);
+            $row = \Saraban\Workflow\Model::load($wfDoc);
+            check('เจ้าของส่งตรวจได้ หนังสือรับแผนกของเจ้าของ', $r['code'] === 200 && $row->status === 'review' && $row->department === $deptA, $r['body']);
+            check('ส่งตรวจเก็บสำเนาข้อมูลชุดที่ส่ง', (int) $db->count('saraban_version', [['document_id', $wfDoc]]) === 1);
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => $wfDoc, 'type' => 'external', 'revision' => $row->revision, 'data' => ['subject' => 'แก้หลังส่ง'] + $wfData]);
+            check('ส่งตรวจแล้วเจ้าของแก้ข้อมูลไม่ได้ (409)', $r['code'] === 409 && \Saraban\Workflow\Model::load($wfDoc)->title !== 'แก้หลังส่ง');
+            $r = $call($list, 'action', 'POST', $writer, [], ['action' => 'delete', 'ids' => [$wfDoc]]);
+            check('หนังสือที่ส่งตรวจแล้วลบไม่ได้', $status($wfDoc) === 'review');
+            $r = $call($wf, 'queue', 'GET', $reviewer, []);
+            $group = array_values(array_filter($r['json']['data']['groups'], function ($g) {
+                return $g['key'] === 'endorse';
+            }));
+            check('หนังสืออยู่ในคิว "รอเห็นชอบ" ของผู้ตรวจแผนกเดียวกัน', $r['code'] === 200 && !empty($group) && in_array($wfDoc, array_column($group[0]['items'], 'id'), true));
+            $r = $call($wf, 'view', 'GET', $reviewerB, ['id' => $wfDoc]);
+            check('ผู้ตรวจต่างแผนกไม่เห็น (404)', $r['code'] === 404);
+            $r = $act($reviewerB, $wfDoc, 'endorse');
+            check('ผู้ตรวจต่างแผนกเห็นชอบไม่ได้', $r['code'] === 404 && $status($wfDoc) === 'review');
+            $r = $call($wf, 'view', 'GET', $auditor, ['id' => $wfDoc]);
+            check('ผู้ตรวจสอบเห็นทุกแผนก แต่ไม่มีคำสั่งใด', $r['code'] === 200 && $r['json']['data']['actions'] === []);
+            $r = $act($auditor, $wfDoc, 'endorse');
+            check('ผู้ตรวจสอบเห็นชอบไม่ได้ (403)', $r['code'] === 403);
+            $r = $act($signer, $wfDoc, 'approve');
+            check('ผู้ลงนามอนุมัติข้ามขั้นผู้ตรวจไม่ได้ (403)', $r['code'] === 403 && $status($wfDoc) === 'review');
+            $r = $act($clerk, $wfDoc, 'number');
+            check('งานสารบรรณออกเลขก่อนถึงขั้นไม่ได้ (403)', $r['code'] === 403);
+            $r = $act($reviewer, $wfDoc, 'return', ['reason' => ' ']);
+            check('ตีกลับต้องมีเหตุผล (422)', $r['code'] === 422);
+            $r = $act($reviewer, $wfDoc, 'return', ['reason' => 'แก้ชื่อเรื่องให้ชัด']);
+            check('ผู้ตรวจตีกลับได้', $r['code'] === 200 && $status($wfDoc) === 'returned');
+            $r = $call($doc, 'index', 'GET', $writer, ['id' => $wfDoc]);
+            check('เจ้าของเห็นเหตุผลที่ถูกตีกลับ และแก้ต่อได้', $r['json']['data']['document']['editable'] === true && $r['json']['data']['document']['last_return']['reason'] === 'แก้ชื่อเรื่องให้ชัด');
+            $row = \Saraban\Workflow\Model::load($wfDoc);
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => $wfDoc, 'type' => 'external', 'revision' => $row->revision, 'data' => ['subject' => 'เรื่องที่แก้แล้ว'] + $wfData]);
+            check('ถูกตีกลับแล้วเจ้าของบันทึกแก้ได้', $r['code'] === 200 && $r['json']['data']['status'] === 'saved');
+            $r = $act($writer, $wfDoc, 'submit');
+            check('ส่งตรวจใหม่ได้', $r['code'] === 200 && $status($wfDoc) === 'review');
+            $r = $act($writer, $wfDoc, 'withdraw');
+            check('เจ้าของดึงกลับมาแก้ได้ขณะรอผู้ตรวจ', $r['code'] === 200 && $status($wfDoc) === 'draft');
+            $act($writer, $wfDoc, 'submit');
+            $r1 = $act($reviewer, $wfDoc, 'endorse', ['expected_status' => 'review']);
+            $r2 = $act($reviewer, $wfDoc, 'endorse', ['expected_status' => 'review']);
+            check('กดเห็นชอบซ้ำ (หน้าค้าง) ไม่ข้ามขั้น: ครั้งที่สองตอบ 409', $r1['code'] === 200 && $r2['code'] === 409 && $status($wfDoc) === 'endorsed');
+            check('ผู้ตรวจอนุมัติเองไม่ได้ (ไม่มีคำสั่งอนุมัติ)', !in_array('approve', $actions($reviewer, $wfDoc) ?: [], true));
+            $r = $act($signer, $wfDoc, 'approve');
+            check('ผู้มีอำนาจอนุมัติได้', $r['code'] === 200 && $status($wfDoc) === 'approved');
+            $r = $act($clerk, $wfDoc, 'number', ['request_key' => 'wf-'.$wfUnit]);
+            $row = \Saraban\Workflow\Model::load($wfDoc);
+            check('งานสารบรรณออกเลข เลขอยู่ในช่อง "ที่" ของหนังสือ', $r['code'] === 200 && $row->status === 'numbered' && $row->doc_no === $wfUnit.'/1' && $row->data['doc_no'] === $wfUnit.'/1', $r['body']);
+            $r = $call('Saraban\\Numbers\\Controller', 'cancel', 'POST', $writer, [], ['number_id' => Numbers::forDocument($wfDoc)['id'], 'reason' => 'ลองยกเลิก']);
+            check('ยกเลิกเลขของหนังสือที่อยู่ในขั้นตอนไม่ได้ (409)', $r['code'] === 409);
+            $r = $call($wf, 'view', 'GET', $signer, ['id' => $wfDoc]);
+            $hash = $r['json']['data']['document']['content_hash'];
+            if ($canPdf) {
+                $r = $act($signer, $wfDoc, 'sign', ['content_hash' => str_repeat('0', 64)]);
+                check('ลงนามด้วยข้อมูลที่ไม่ตรงกับที่เห็นไม่ได้ (409)', $r['code'] === 409 && $status($wfDoc) === 'numbered');
+                $r = $act($clerk, $wfDoc, 'sign', ['content_hash' => $hash]);
+                check('งานสารบรรณลงนามแทนไม่ได้ (403)', $r['code'] === 403);
+                $r = $act($signer, $wfDoc, 'sign', ['content_hash' => $hash]);
+                $signedFiles = array_values(array_filter(\Saraban\Files\Model::listFor('document_id', $wfDoc), function ($f) {
+                    return $f['kind'] === 'signed';
+                }));
+                check('ผู้มีอำนาจลงนามได้ ระบบเก็บ PDF ฉบับลงนามพร้อม SHA-256', $r['code'] === 200 && $status($wfDoc) === 'signed' && count($signedFiles) === 1 && strlen($signedFiles[0]['sha256']) === 64, $r['body']);
+                $signedFile = $signedFiles[0] ?? null;
+                $r = $call('Saraban\\Files\\Controller', 'download', 'GET', $auditor, ['id' => $signedFile['id']]);
+                check('ผู้ตรวจสอบดาวน์โหลดฉบับลงนามได้ เนื้อไฟล์ตรง SHA-256', $r['code'] === 200 && strncmp($r['body'], '%PDF-', 5) === 0 && hash('sha256', $r['body']) === $signedFile['sha256']);
+                $r = $call('Saraban\\Files\\Controller', 'download', 'GET', $reviewerB, ['id' => $signedFile['id']]);
+                check('ผู้ใช้ต่างแผนกดาวน์โหลดฉบับลงนามไม่ได้ (404)', $r['code'] === 404);
+                $r = $call('Saraban\\Files\\Controller', 'remove', 'POST', $writer, [], ['id' => $signedFile['id']]);
+                check('ลบไฟล์ฉบับลงนามไม่ได้', $r['code'] === 409);
+                $r = $call($wf, 'verify', 'GET', $auditor, ['id' => $wfDoc]);
+                check('ตรวจประวัติ: ต่อเนื่องและไฟล์ตรง', $r['code'] === 200 && $r['json']['data']['ok'] === true, $r['body']);
+                $path = \Saraban\Files\Model::path($signedFile);
+                $original = file_get_contents($path);
+                file_put_contents($path, $original.'x');
+                $r = $call($wf, 'verify', 'GET', $auditor, ['id' => $wfDoc]);
+                $dl = $call('Saraban\\Files\\Controller', 'download', 'GET', $auditor, ['id' => $signedFile['id']]);
+                check('ไฟล์ฉบับลงนามถูกแก้: ตรวจพบ และไม่ส่งไฟล์ให้ดาวน์โหลด', $r['json']['data']['ok'] === false && $dl['code'] === 409);
+                file_put_contents($path, $original);
+                $r = $act($clerk, $wfDoc, 'send', ['dispatch' => ['channel' => 'email', 'recipient' => '']]);
+                check('บันทึกการส่งต้องมีผู้รับ (422)', $r['code'] === 422);
+                $r = $act($clerk, $wfDoc, 'send', ['dispatch' => ['channel' => 'email', 'recipient' => 'ผู้รับทดสอบ หนึ่ง', 'reference' => 'อีเมลเลขที่ 1']]);
+                $dispatchId = $r['json']['data']['dispatch_id'] ?? 0;
+                check('งานสารบรรณบันทึกการส่ง หนังสือเป็น "ส่งแล้ว"', $r['code'] === 200 && $status($wfDoc) === 'sent' && $dispatchId > 0, $r['body']);
+                $r = $act($clerk, $wfDoc, 'send', ['dispatch' => ['channel' => 'paper', 'recipient' => 'ผู้รับทดสอบ สอง', 'sent_at' => date('Y-m-d')]]);
+                check('ส่งผู้รับรายต่อไปได้ สถานะคงเดิม', $r['code'] === 200 && $status($wfDoc) === 'sent' && count(\Saraban\Workflow\Model::dispatches($wfDoc)) === 2);
+                $r = $call($wf, 'acknowledge', 'POST', $writer, [], ['dispatch_id' => $dispatchId, 'note' => 'รับแล้ว']);
+                check('ผู้ร่างบันทึกการตอบรับไม่ได้ (403)', $r['code'] === 403);
+                $r = $call($wf, 'acknowledge', 'POST', $clerk, [], ['dispatch_id' => $dispatchId, 'note' => 'ผู้รับตอบรับทางอีเมล']);
+                check('งานสารบรรณบันทึกการตอบรับได้', $r['code'] === 200 && \Saraban\Workflow\Model::dispatches($wfDoc)[0]['acknowledged_at'] !== null);
+                $r = $act($clerk, $wfDoc, 'archive');
+                check('เก็บเข้าคลังได้', $r['code'] === 200 && $status($wfDoc) === 'archived');
+                $r = $call($wf, 'archive', 'GET', $clerk, []);
+                check('หนังสืออยู่ในทะเบียนส่งและคลังของแผนก', $r['code'] === 200 && in_array($wfDoc, array_column($r['json']['data']['items'], 'id'), true));
+                $r = $call($wf, 'archive', 'GET', $clerkB, []);
+                check('ทะเบียนส่งของอีกแผนกไม่เห็นหนังสือนี้', $r['code'] === 200 && !in_array($wfDoc, array_column($r['json']['data']['items'], 'id'), true));
+                $r = $act($writer, $wfDoc, 'revise');
+                check('เปิดรุ่นใหม่ต้องมีเหตุผล (422)', $r['code'] === 422);
+                $r = $act($writer, $wfDoc, 'revise', ['reason' => 'แก้ไขวันที่ประชุม']);
+                $row = \Saraban\Workflow\Model::load($wfDoc);
+                check('เปิดรุ่นใหม่: กลับเป็นร่าง รุ่น 2 ไฟล์และการส่งของรุ่น 1 ยังอยู่', $r['code'] === 200 && $row->status === 'draft' && $row->version_no === 2 && count(\Saraban\Workflow\Model::dispatches($wfDoc)) === 2 && \Saraban\Files\Model::find($signedFile['id'])['removed_at'] === null);
+                $r = $call($wf, 'verify', 'GET', $auditor, ['id' => $wfDoc]);
+                check('ประวัติทั้งหมดยังต่อเนื่องหลังเปิดรุ่นใหม่', $r['json']['data']['ok'] === true, $r['body']);
+            } else {
+                $r = $act($signer, $wfDoc, 'sign', ['content_hash' => $hash]);
+                check('ไม่มีตัวแปลง PDF: ลงนามตอบ 503 และสถานะไม่เปลี่ยน', $r['code'] === 503 && $status($wfDoc) === 'numbered');
+                skip('ลงนาม ส่ง ตอบรับ เก็บ เปิดรุ่นใหม่', 'เครื่องนี้ไม่มีตัวแปลง PDF');
+            }
+
+            // ผู้ร่างที่เป็นผู้ตรวจเห็นชอบหนังสือของตัวเองไม่ได้
+            $r = $call($doc, 'save', 'POST', $reviewer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $wfData]);
+            $selfDoc = (int) $r['json']['data']['id'];
+            $act($reviewer, $selfDoc, 'submit');
+            $r = $act($reviewer, $selfDoc, 'endorse');
+            check('ผู้ร่างเห็นชอบหนังสือของตัวเองไม่ได้ (แบ่งหน้าที่)', $r['code'] === 403 && $status($selfDoc) === 'review');
+
+            // ออกเลขก่อนอนุมัติ
+            Org::saveProfile(['number_first' => 1]);
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'internal', 'revision' => 0, 'data' => ['doc_no' => $wfUnit.'/'] + samples()['internal']]);
+            $nfDoc = (int) $r['json']['data']['id'];
+            $act($writer, $nfDoc, 'submit');
+            $act($reviewer, $nfDoc, 'endorse');
+            $signerActions = $actions($signer, $nfDoc);
+            $r = $act($clerk, $nfDoc, 'number');
+            check('ตั้ง "ออกเลขก่อนอนุมัติ": หลังเห็นชอบเป็นขั้นออกเลข ผู้ลงนามยังอนุมัติไม่ได้', !in_array('approve', $signerActions ?: [], true) && $r['code'] === 200 && $status($nfDoc) === 'numbered');
+            $r = $act($signer, $nfDoc, 'approve');
+            check('ออกเลขแล้วผู้มีอำนาจอนุมัติต่อได้', $r['code'] === 200 && $status($nfDoc) === 'approved');
+            Org::saveProfile(['number_first' => 0]);
+
+            // ลับเฉพาะ
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $wfData]);
+            $secret = (int) $r['json']['data']['id'];
+            $r = $call($wf, 'access', 'POST', $reviewer, [], ['id' => $secret, 'access' => 'restricted']);
+            check('ผู้อื่นตั้งชั้นการเข้าถึงหนังสือของเจ้าของไม่ได้', $r['code'] === 404);
+            $r = $call($wf, 'access', 'POST', $writer, [], ['id' => $secret, 'access' => 'restricted']);
+            $act($writer, $secret, 'submit');
+            $seenReviewer = $call($wf, 'view', 'GET', $reviewer, ['id' => $secret])['code'];
+            $seenClerk = $call($wf, 'view', 'GET', $clerk, ['id' => $secret])['code'];
+            $seenAudit = $call($wf, 'view', 'GET', $auditor, ['id' => $secret])['code'];
+            check('ลับเฉพาะ: ผู้ตรวจขั้นถัดไปเห็น งานสารบรรณที่ยังไม่ถึงขั้นไม่เห็น ผู้ตรวจสอบเห็น', $r['code'] === 200 && $seenReviewer === 200 && $seenClerk === 404 && $seenAudit === 200);
+            $act($reviewer, $secret, 'endorse');
+            check('ลับเฉพาะ: ผู้ที่เคยทำงานกับหนังสือยังเห็นหลังผ่านขั้นไปแล้ว', $call($wf, 'view', 'GET', $reviewer, ['id' => $secret])['code'] === 200);
+            $r = $call('Saraban\\Export\\Controller', 'docx', 'GET', $clerk, ['id' => $secret]);
+            check('ลับเฉพาะ: ผู้ไม่เกี่ยวข้องส่งออกไม่ได้ (404)', $r['code'] === 404);
+
+            // ไฟล์แนบ
+            section('12) ไฟล์แนบ');
+            $upload = function ($token, array $body, $name, $content) use ($csrf) {
+                $_SESSION[$csrf] = ['times' => 0, 'expired' => time() + 3600, 'created' => time()];
+                $_SERVER['REQUEST_METHOD'] = 'POST';
+                $tmp = tempnam(sys_get_temp_dir(), 'sbup');
+                file_put_contents($tmp, $content);
+                $file = new \Kotchasan\Http\UploadedFile($tmp, strlen($content), UPLOAD_ERR_OK, $name, 'application/octet-stream');
+                $request = (new \Kotchasan\Http\Request())->withHeader('X-CSRF-TOKEN', $csrf)->withHeader('Authorization', 'Bearer '.$token)
+                    ->withParsedBody($body)->withUploadedFiles(['file' => $file]);
+                $response = (new \Saraban\Files\Controller())->upload($request);
+                @unlink($tmp);
+                $text = (string) $response->getBody();
+
+                return ['code' => $response->getStatusCode(), 'body' => $text, 'json' => json_decode($text, true)];
+            };
+            $pdfBytes = "%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n";
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $wfData]);
+            $encDoc = (int) $r['json']['data']['id'];
+            $r = $upload($writer, ['document_id' => $encDoc], 'สิ่งที่ส่งมาด้วย 1.pdf', $pdfBytes);
+            $enc = $r['json']['data']['file'] ?? null;
+            check('เจ้าของแนบ PDF กับร่างได้ เก็บชื่อเดิมและ SHA-256', $r['code'] === 200 && $enc && $enc['name'] === 'สิ่งที่ส่งมาด้วย 1.pdf' && $enc['sha256'] === hash('sha256', $pdfBytes), $r['body']);
+            check('ไฟล์เก็บนอกที่เว็บเปิดตรงได้ ชื่อบนดิสก์สุ่ม', $enc && preg_match('#^[0-9]{4}/[a-f0-9]{32}\.bin$#', $enc['path']) === 1 && is_file(\Saraban\Files\Model::dir().'.htaccess'));
+            $r = $upload($writer, ['document_id' => $encDoc], 'โปรแกรม.exe', 'MZ...');
+            check('ไฟล์นามสกุลที่ไม่รับ (.exe) แนบไม่ได้ (422)', $r['code'] === 422);
+            if (function_exists('finfo_open')) {
+                $r = $upload($writer, ['document_id' => $encDoc], 'ปลอม.pdf', "<?php echo 'x';");
+                check('เนื้อไฟล์ไม่ตรงกับนามสกุลแนบไม่ได้ (422)', $r['code'] === 422);
+            }
+            $r = $upload($reviewer, ['document_id' => $encDoc], 'แอบแนบ.pdf', $pdfBytes);
+            check('ผู้อื่นแนบไฟล์กับร่างของเจ้าของไม่ได้', $r['code'] === 404);
+            $r = $call('Saraban\\Files\\Controller', 'download', 'GET', $reviewer, ['id' => $enc['id']]);
+            check('ผู้อื่นดาวน์โหลดไฟล์แนบของร่างไม่ได้ (404)', $r['code'] === 404);
+            $act($writer, $encDoc, 'submit');
+            $r = $upload($writer, ['document_id' => $encDoc], 'เพิ่มหลังส่ง.pdf', $pdfBytes);
+            check('ส่งตรวจแล้วแนบไฟล์เพิ่มไม่ได้ (409)', $r['code'] === 409);
+            $r = $call('Saraban\\Files\\Controller', 'download', 'GET', $reviewer, ['id' => $enc['id']]);
+            check('ผู้ตรวจดาวน์โหลดไฟล์แนบของหนังสือที่ส่งตรวจได้', $r['code'] === 200 && $r['body'] === $pdfBytes && strpos($r['cache'], 'no-store') !== false);
+            $act($writer, $encDoc, 'withdraw');
+            $r = $call('Saraban\\Files\\Controller', 'remove', 'POST', $writer, [], ['id' => $enc['id']]);
+            check('ดึงกลับแล้วเจ้าของลบไฟล์แนบได้ แถวและประวัติยังอยู่', $r['code'] === 200 && \Saraban\Files\Model::find($enc['id'])['removed_at'] !== null);
+            $r = $call($list, 'action', 'POST', $writer, [], ['action' => 'delete', 'ids' => [$encDoc]]);
+            check('ร่างที่เคยส่งตรวจแล้วลบไม่ได้ (มีประวัติ)', $status($encDoc) === 'draft');
+            $r = $call($doc, 'save', 'POST', $writer, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $wfData]);
+            $tmpDoc = (int) $r['json']['data']['id'];
+            $r = $upload($writer, ['document_id' => $tmpDoc], 'ชั่วคราว.pdf', $pdfBytes);
+            $tmpFile = $r['json']['data']['file'] ?? ['id' => 0, 'path' => ''];
+            $tmpPath = \Saraban\Files\Model::path($tmpFile);
+            $r = $call($list, 'action', 'POST', $writer, [], ['action' => 'delete', 'ids' => [$tmpDoc]]);
+            check('ลบร่างที่ไม่เคยส่ง: ไฟล์แนบถูกลบไปด้วย', $status($tmpDoc) === null && \Saraban\Files\Model::find($tmpFile['id']) === null && ($tmpPath === null || !is_file($tmpPath)),
+                json_encode(['status' => $status($tmpDoc), 'file' => \Saraban\Files\Model::find($tmpFile['id']), 'orphans' => \Saraban\Files\Model::orphans(), 'r' => $r['body']], JSON_UNESCAPED_UNICODE));
+
+            // ---------------------------------------------------------------- 13. ทะเบียนรับ
+            section('13) ทะเบียนรับ');
+            $inc = 'Saraban\\Incoming\\Controller';
+            $receiveData = ['channel' => 'paper', 'sender' => 'กรมทดสอบ '.$deptA, 'ref_no' => 'ทส 0001/12', 'ref_date' => date('Y-m-d'), 'subject' => 'ขอเชิญประชุม', 'urgency' => 'urgent'];
+            $r = $call($inc, 'receive', 'POST', $writer, [], $receiveData);
+            check('ผู้ที่ไม่ใช่งานสารบรรณลงรับไม่ได้ (403)', $r['code'] === 403);
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['sender' => ''] + $receiveData);
+            check('ลงรับต้องมีผู้ส่ง (422)', $r['code'] === 422);
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['request_key' => 'rk-'.$deptA] + $receiveData);
+            $in1 = $r['json']['data']['item'] ?? null;
+            $year = (int) date('Y') + 543;
+            check('งานสารบรรณลงรับได้ เลขรับ 1/ปี พ.ศ. ของแผนก', $r['code'] === 200 && $in1 && $in1['receive_no'] === '1/'.$year && $in1['department'] === $deptA, $r['body']);
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['request_key' => 'rk-'.$deptA] + $receiveData);
+            check('ส่งคำขอลงรับเดิมซ้ำได้เลขเดิม', $r['code'] === 200 && $r['json']['data']['item']['id'] === $in1['id']);
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['sender' => ' กรมทดสอบ  '.$deptA.' '] + $receiveData);
+            check('รับหนังสือฉบับเดิมซ้ำ: ระบบเตือนและยังไม่ออกเลข', $r['code'] === 200 && $r['json']['data']['duplicate'] === true && (int) $db->value('saraban_counter', 'last_no', [['register', 'receive'], ['unit', $deptA], ['year', $year]]) === 1);
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['allow_duplicate' => 1] + $receiveData);
+            check('ยืนยันรับซ้ำได้เลขถัดไป', $r['code'] === 200 && $r['json']['data']['item']['receive_no'] === '2/'.$year);
+            $in2 = $r['json']['data']['item'];
+            $r = $call($inc, 'receive', 'POST', $clerkB, [], $receiveData);
+            check('อีกแผนกรับฉบับเดียวกันได้ เลขรับเริ่ม 1 ของแผนกตัวเอง', $r['code'] === 200 && $r['json']['data']['item']['receive_no'] === '1/'.$year);
+            $r = $call($inc, 'view', 'GET', $clerkB, ['id' => $in1['id']]);
+            check('งานสารบรรณอีกแผนกไม่เห็นหนังสือรับของแผนกนี้ (404)', $r['code'] === 404);
+            $r = $call($inc, 'assign', 'POST', $clerk, [], ['id' => $in1['id'], 'user_id' => $users['reviewerb'], 'due_date' => date('Y-m-d', strtotime('+3 days'))]);
+            check('มอบหมายให้คนต่างแผนกไม่ได้ (422)', $r['code'] === 422);
+            $r = $call($inc, 'assign', 'POST', $writer, [], ['id' => $in1['id'], 'user_id' => $users['writer']]);
+            check('ผู้ที่ไม่ใช่งานสารบรรณมอบหมายไม่ได้', $r['code'] === 404 || $r['code'] === 403);
+            $r = $call($inc, 'assign', 'POST', $clerk, [], ['id' => $in1['id'], 'user_id' => $users['writer'], 'due_date' => date('Y-m-d', strtotime('+3 days')), 'note' => 'ร่างหนังสือตอบ']);
+            check('งานสารบรรณมอบหมายพร้อมกำหนดตอบ', $r['code'] === 200 && $r['json']['data']['item']['status'] === 'assigned' && $r['json']['data']['item']['assigned_to'] === $users['writer']);
+            $r = $call($wf, 'queue', 'GET', $writer, []);
+            $group = array_values(array_filter($r['json']['data']['groups'], function ($g) {
+                return $g['key'] === 'incoming';
+            }));
+            check('หนังสือรับที่มอบหมายอยู่ในคิวของผู้รับมอบหมาย', !empty($group) && in_array($in1['id'], array_column($group[0]['items'], 'id'), true));
+            $r = $call($inc, 'view', 'GET', $writer, ['id' => $in2['id']]);
+            check('ผู้ใช้ทั่วไปไม่เห็นหนังสือรับที่ไม่ได้มอบหมายให้ (404)', $r['code'] === 404);
+            $r = $upload($writer, ['incoming_id' => $in1['id']], 'ต้นเรื่อง.pdf', $pdfBytes);
+            check('ผู้รับมอบหมายแนบไฟล์กับหนังสือรับได้', $r['code'] === 200, $r['body']);
+            $r = $call($inc, 'close', 'POST', $writer, [], ['id' => $in1['id']]);
+            check('ปิดงานต้องผูกหนังสือตอบหรือบันทึกผล (422)', $r['code'] === 422);
+            $r = $call($inc, 'close', 'POST', $writer, [], ['id' => $in1['id'], 'reply_document_id' => $nfDoc, 'note' => 'ตอบแล้ว']);
+            check('ผู้รับมอบหมายปิดงานโดยผูกหนังสือตอบได้', $r['code'] === 200 && $r['json']['data']['item']['status'] === 'done' && $r['json']['data']['reply']['id'] === $nfDoc, $r['body']);
+            $r = $call($inc, 'cancel', 'POST', $clerk, [], ['id' => $in2['id'], 'reason' => '']);
+            check('ยกเลิกเลขรับต้องมีเหตุผล (422)', $r['code'] === 422);
+            $r = $call($inc, 'cancel', 'POST', $clerk, [], ['id' => $in2['id'], 'reason' => 'ลงรับซ้ำ']);
+            check('ยกเลิกเลขรับได้ เลขไม่ถูกนำกลับมาใช้', $r['code'] === 200 && $r['json']['data']['item']['status'] === 'cancelled');
+            $r = $call($inc, 'receive', 'POST', $clerk, [], ['ref_no' => 'ทส 0002/12'] + $receiveData);
+            check('ลงรับฉบับต่อไปได้เลข 3', $r['code'] === 200 && $r['json']['data']['item']['receive_no'] === '3/'.$year);
+            $r = $call($inc, 'index', 'GET', $auditor, []);
+            $ids = array_column($r['json']['data']['items'], 'id');
+            check('ผู้ตรวจสอบเห็นทะเบียนรับทุกแผนก', $r['code'] === 200 && in_array($in1['id'], $ids, true) && in_array($in2['id'], $ids, true));
+            $history = \Saraban\Incoming\Model::history($in1['id']);
+            check('ประวัติหนังสือรับครบ: ลงรับ มอบหมาย แนบไฟล์ ปิดงาน', array_column($history, 'action') === ['receive', 'assign', 'attach', 'close']);
         } finally {
             if ($orgBackup === null) {
                 @unlink($orgFile);
@@ -1126,6 +1429,20 @@ if (!$useDb) {
         check('ทดสอบ API จบได้โดยไม่มีข้อผิดพลาด', false, get_class($e).': '.$e->getMessage().' @ '.$e->getFile().':'.$e->getLine());
     } finally {
         foreach ($users as $id) {
+            foreach ($db->select('saraban_file', [['created_by', $id]], [], ['id']) as $file) {
+                \Saraban\Files\Model::discard((int) ((object) (array) $file)->id);
+            }
+            foreach ($db->select('saraban_document', [['owner_id', $id]], [], ['id']) as $item) {
+                $item = (object) (array) $item;
+                $db->delete('saraban_event', [['document_id', (int) $item->id]], 0);
+                $db->delete('saraban_version', [['document_id', (int) $item->id]], 0);
+                $db->delete('saraban_dispatch', [['document_id', (int) $item->id]], 0);
+            }
+            foreach ($db->select('saraban_incoming', [['created_by', $id]], [], ['id']) as $item) {
+                $db->delete('saraban_event', [['incoming_id', (int) ((object) (array) $item)->id]], 0);
+            }
+            $db->delete('saraban_incoming', [['created_by', $id]], 0);
+            $db->delete('user_meta', [['member_id', $id]], 0);
             $db->delete('saraban_document', [['owner_id', $id]], 0);
             $db->delete('saraban_template', [['owner_id', $id]], 0);
             $db->delete('saraban_template_pin', [['user_id', $id]], 0);

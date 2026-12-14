@@ -23,7 +23,7 @@ class Controller extends \Gcms\Table
     /**
      * @var array
      */
-    protected $allowedSortColumns = ['id', 'doc_type', 'title', 'doc_no', 'doc_date', 'updated_at'];
+    protected $allowedSortColumns = ['id', 'doc_type', 'title', 'doc_no', 'doc_date', 'status', 'updated_at'];
 
     /**
      * @param Request $request
@@ -96,6 +96,7 @@ class Controller extends \Gcms\Table
             $row->type_text = isset($labels[$row->doc_type]) ? $labels[$row->doc_type] : $row->doc_type;
             $row->title = $row->title === '' ? '(ยังไม่มีเรื่อง)' : $row->title;
             $row->doc_date_text = Forms::thaiDate((string) $row->doc_date);
+            $row->status_text = \Saraban\Workflow\Model::STATUS[$row->status] ?? $row->status;
         }
 
         return $datas;
@@ -115,8 +116,12 @@ class Controller extends \Gcms\Table
             return $this->errorResponse('Forbidden', 403);
         }
         $id = $request->post('id')->toInt();
-        if (!Document::get($id, $login->id)) {
+        $document = Document::get($id, $login->id);
+        if (!$document) {
             return $this->errorResponse('ไม่พบเอกสาร หรือคุณไม่ใช่เจ้าของเอกสารนี้', 404);
+        }
+        if (!in_array($document->status, \Saraban\Workflow\Model::EDITABLE, true)) {
+            return $this->redirectResponse('/saraban-case?id='.$id);
         }
 
         return $this->redirectResponse('/saraban-edit?id='.$id);
@@ -141,7 +146,7 @@ class Controller extends \Gcms\Table
         }
         $removed = Document::remove($ids, $login->id);
         if ($removed === 0) {
-            return $this->errorResponse('ไม่มีเอกสารที่ลบได้', 400);
+            return $this->errorResponse('ไม่มีเอกสารที่ลบได้ (ลบได้เฉพาะร่างที่ยังไม่เคยส่งตรวจ)', 400);
         }
         \Index\Log\Model::add(0, 'saraban', 'Delete', 'ลบหนังสือ '.$removed.' ฉบับ', $login->id);
 

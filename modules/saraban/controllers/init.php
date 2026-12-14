@@ -34,6 +34,9 @@ class Controller extends \Gcms\Controller
             'value' => 'can_use_saraban',
             'text' => 'ใช้งานระบบสารบรรณ (ร่างหนังสือ)'
         ];
+        foreach (\Saraban\Workflow\Model::ROLES as $role) {
+            $permissions[] = ['value' => $role['permission'], 'text' => 'สารบรรณ: '.$role['label']];
+        }
 
         return $permissions;
     }
@@ -57,10 +60,13 @@ class Controller extends \Gcms\Controller
                 'title' => 'สารบรรณ',
                 'icon' => 'icon-documents',
                 'children' => [
+                    ['title' => 'งานรอฉัน', 'url' => '/saraban-queue', 'icon' => 'icon-inbox'],
                     ['title' => 'เอกสารของฉัน', 'url' => '/saraban', 'icon' => 'icon-list'],
                     ['title' => 'ร่างหนังสือใหม่', 'url' => '/saraban-new', 'icon' => 'icon-edit'],
                     ['title' => 'คลังต้นแบบ', 'url' => '/saraban-templates', 'icon' => 'icon-copy'],
-                    ['title' => 'ทะเบียนเลข', 'url' => '/saraban-numbers', 'icon' => 'icon-number']
+                    ['title' => 'ทะเบียนเลข', 'url' => '/saraban-numbers', 'icon' => 'icon-number'],
+                    ['title' => 'ทะเบียนรับ', 'url' => '/saraban-incoming', 'icon' => 'icon-download'],
+                    ['title' => 'ทะเบียนส่งและคลัง', 'url' => '/saraban-archive', 'icon' => 'icon-folder']
                 ]
             ]
         ], 'dashboard');

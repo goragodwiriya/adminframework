@@ -1,4 +1,5 @@
-<!-- เอกสารของฉัน (/saraban) — เห็นเฉพาะเอกสารของตัวเอง (api/saraban/documents กรอง owner_id ฝั่งเซิร์ฟเวอร์) -->
+<!-- เอกสารของฉัน (/saraban) — เห็นเฉพาะเอกสารของตัวเอง (api/saraban/documents กรอง owner_id ฝั่งเซิร์ฟเวอร์)
+     ฉบับที่ส่งตรวจแล้วเปิดเป็นแฟ้มหนังสือ (/saraban-case) ลบได้เฉพาะร่างที่ยังไม่เคยส่งตรวจ -->
 <div class="card-groups saraban" data-script="sarabanOverview">
   <header>
     <div>
@@ -29,6 +30,7 @@
                 data-template="${type_text}">ชนิด</th>
             <th data-field="doc_no" data-sort="doc_no">เลขที่</th>
             <th data-field="doc_date" data-sort="doc_date" class="center" data-cell-class="center" data-template="${doc_date_text}">ลงวันที่</th>
+            <th data-field="status" data-sort="status" class="center" data-cell-class="center" data-template="${status_text}">ขั้นตอน</th>
             <th data-field="updated_at" data-sort="updated_at" class="center" data-cell-class="center" data-format="datetime">แก้ไขล่าสุด</th>
           </tr>
         </thead>

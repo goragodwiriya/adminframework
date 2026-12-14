@@ -7,6 +7,7 @@
  *   GET api/saraban/export/docx?id=N   ไฟล์ Word ที่แก้ต่อได้
  *   GET api/saraban/export/pdf?id=N    PDF ที่แปลงจากไฟล์ Word ฉบับเดียวกัน
  *
+ * ฉบับที่ลงนามแล้ว ใช้ไฟล์ PDF ที่เก็บไว้ตอนลงนาม (api/saraban/files/download)
  * ส่งออกจากฉบับที่บันทึกแล้วเท่านั้น (หน้าร่างบันทึกก่อนเปิดลิงก์ทุกครั้ง)
  * ถ้าช่องบังคับยังไม่ครบจะตอบเป็นหน้า HTML บอกว่าขาดอะไร แทนไฟล์ที่ไม่สมบูรณ์
  * ไฟล์ทุกชนิดตอบ Cache-Control: private, no-store เพื่อไม่ให้ค้างในพร็อกซีหรือเบราว์เซอร์
@@ -20,7 +21,6 @@ namespace Saraban\Export;
 use Gcms\Api as ApiController;
 use Kotchasan\Http\Request;
 use Kotchasan\Http\Response;
-use Saraban\Document\Model as Document;
 use Saraban\Forms\Model as Forms;
 use Saraban\Init\Controller as Init;
 
@@ -66,9 +66,10 @@ class Controller extends ApiController
             if (!Init::canUse($login)) {
                 return self::page('ไม่มีสิทธิ์', ['บัญชีนี้ไม่มีสิทธิ์ใช้งานระบบสารบรรณ'], 403);
             }
-            $row = Document::get($request->get('id')->toInt(), $login->id);
-            if (!$row) {
-                return self::page('ไม่พบเอกสาร', ['ไม่พบเอกสาร หรือคุณไม่ใช่เจ้าของเอกสารนี้'], 404);
+            // เจ้าของ และผู้ที่ขั้นตอนงานให้เห็นหนังสือนี้ (ผู้ตรวจ ผู้ลงนาม งานสารบรรณ ผู้ตรวจสอบ)
+            $row = \Saraban\Workflow\Model::load($request->get('id')->toInt());
+            if (!$row || !\Saraban\Workflow\Model::canView($login, $row)) {
+                return self::page('ไม่พบเอกสาร', ['ไม่พบเอกสาร หรือคุณไม่มีสิทธิ์เห็นหนังสือนี้'], 404);
             }
             if (!Forms::supportsVersion($row->doc_type, $row->form_version)) {
                 return self::page('เปิดเอกสารไม่ได้', ['เอกสารนี้สร้างจากแบบรุ่นที่ระบบนี้ยังไม่รู้จัก'], 409);

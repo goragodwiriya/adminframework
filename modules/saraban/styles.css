@@ -256,3 +256,80 @@
 .saraban-period-off {
   color: var(--color-error);
 }
+
+/* ----- เฟส 3: งานรอฉัน แฟ้มหนังสือ ทะเบียนรับ คลัง ----- */
+.saraban-queue { display: grid; gap: 1.25rem; }
+.saraban-queue-group h2 { font-size: 1.05rem; margin: 0 0 0.5rem; }
+.saraban-list-table tr.is-overdue td { color: var(--color-error); }
+.saraban-list-table tr.is-cancelled td { color: var(--color-text-muted); text-decoration: line-through; }
+
+.saraban-steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1rem;
+  counter-reset: step;
+}
+.saraban-steps li {
+  counter-increment: step;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.9rem;
+}
+.saraban-steps li::before { content: counter(step) ". "; }
+.saraban-steps li.is-done { color: var(--color-success); border-color: var(--color-success); }
+.saraban-steps li.is-current { color: var(--color-white); background: var(--color-primary); border-color: var(--color-primary); }
+
+.saraban-act-form textarea, .saraban-act-form input, .saraban-act-form select { width: 100%; }
+
+.saraban-case-grid {
+  display: grid;
+  grid-template-columns: minmax(16rem, 22rem) 1fr;
+  gap: 1.25rem;
+  align-items: start;
+}
+.saraban-case-side h2 { font-size: 1rem; margin: 1rem 0 0.4rem; }
+@media (max-width: 900px) {
+  .saraban-case-grid { grid-template-columns: 1fr; }
+}
+
+.saraban-facts {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 0.25rem 0.75rem;
+  margin: 0 0 0.75rem;
+}
+.saraban-facts dt { color: var(--color-text-muted); }
+.saraban-facts dd { margin: 0; overflow-wrap: anywhere; }
+
+.saraban-files, .saraban-history { padding-left: 1.1rem; margin: 0; }
+.saraban-files li { margin: 0.25rem 0; }
+.saraban-files li.is-signed a { font-weight: 600; }
+.saraban-files .saraban-hint { display: inline; margin: 0 0.4rem 0 0; }
+.saraban-files .btn { padding: 0.1rem 0.5rem; font-size: 0.85rem; }
+.saraban-history li { margin: 0.35rem 0; }
+.saraban-history p { margin: 0.15rem 0 0; color: var(--color-text-muted); white-space: pre-wrap; }
+
+.saraban-returned {
+  padding: 0.75rem 1rem;
+  margin-bottom: 1rem;
+  border: 1px solid var(--color-warning);
+  border-radius: 8px;
+  background: var(--color-surface);
+}
+.saraban-returned p { margin: 0.3rem 0; white-space: pre-wrap; }
+.saraban-returned small { color: var(--color-text-muted); }
+
+.saraban-enclosures { margin-top: 1rem; }
+.saraban-enclosures summary { cursor: pointer; font-weight: 600; }
+.saraban-enclosures .saraban-actions { margin-top: 0.5rem; }
+
+.saraban-detail-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.saraban-detail-head h2 { margin: 0; font-size: 1.1rem; }
+.saraban-receive h2 { font-size: 1.05rem; margin: 0 0 0.75rem; }
+.saraban-empty { color: var(--color-text-muted); }

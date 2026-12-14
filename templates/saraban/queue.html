@@ -1,0 +1,16 @@
+<!-- งานรอฉัน (/saraban-queue) — หนังสือที่รอผู้ใช้ตามบทบาท และหนังสือรับที่มอบหมาย (api/saraban/workflow/queue) -->
+<div class="card-groups saraban" data-script="sarabanQueue">
+  <header>
+    <div>
+      <h1 class="icon-inbox">งานรอฉัน</h1>
+      <p data-ref="roles">กำลังโหลด…</p>
+    </div>
+    <div class="saraban-actions">
+      <button type="button" class="btn icon-reload" data-ref="reload">โหลดใหม่</button>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <div class="saraban-queue" data-ref="groups"></div>
+  </div>
+</div>

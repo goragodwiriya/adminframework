@@ -17,6 +17,22 @@ if (ensureTable($db, $prefix, $table_saraban_document)) {
     if (convertToUtf8mb4($db, $table_saraban_document)) {
         $content[] = '<li class="correct">saraban_document: แปลงเป็น utf8mb4</li>';
     }
+    // ขั้นตอนงานขององค์กร (เพิ่มในเฟส 3) ฉบับเดิมเป็นร่างส่วนตัวทั้งหมด
+    $_cols = [
+        ['status', 'varchar(20)', false, 'draft', 'revision'],
+        ['department', 'varchar(10)', false, '', 'status'],
+        ['access', 'varchar(10)', false, 'normal', 'department'],
+        ['version_no', 'int(11)', false, '1', 'access'],
+        ['status_at', 'datetime', true, null, 'version_no']
+    ];
+    foreach ($_cols as $_col) {
+        if (ensureColumn($db, $table_saraban_document, $_col[0], $_col[1], $_col[2], $_col[3], '', $_col[4])) {
+            $content[] = '<li class="correct">saraban_document: เพิ่มคอลัมน์ '.$_col[0].'</li>';
+        }
+    }
+    if (ensureIndexes($db, $table_saraban_document, ['status_department' => '`status`, `department`'])) {
+        $content[] = '<li class="correct">saraban_document: เพิ่มดัชนี status_department</li>';
+    }
     $content[] = '<li class="correct">saraban_document อัปเกรดสำเร็จ</li>';
 }
 
@@ -89,4 +105,69 @@ if (ensureTable($db, $prefix, $table_saraban_number)) {
         $content[] = '<li class="correct">saraban_number: แปลงเป็น utf8mb4</li>';
     }
     $content[] = '<li class="correct">saraban_number อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_event — เหตุการณ์ของหนังสือและหนังสือรับ (เฟส 3)
+// =============================================================================
+$table_saraban_event = $prefix.'_saraban_event';
+if (ensureTable($db, $prefix, $table_saraban_event)) {
+    $content[] = '<li class="correct">saraban_event: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_event)) {
+        $content[] = '<li class="correct">saraban_event: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_event อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_version — สำเนาข้อมูลทุกครั้งที่ส่งเข้าขั้นตอน (เฟส 3)
+// =============================================================================
+$table_saraban_version = $prefix.'_saraban_version';
+if (ensureTable($db, $prefix, $table_saraban_version)) {
+    $content[] = '<li class="correct">saraban_version: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_version)) {
+        $content[] = '<li class="correct">saraban_version: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_version อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_file — ไฟล์ฉบับจริง สิ่งที่ส่งมาด้วย และไฟล์หนังสือรับ (เฟส 3)
+// =============================================================================
+$table_saraban_file = $prefix.'_saraban_file';
+if (ensureTable($db, $prefix, $table_saraban_file)) {
+    $content[] = '<li class="correct">saraban_file: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_file)) {
+        $content[] = '<li class="correct">saraban_file: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_file อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_incoming — ทะเบียนหนังสือรับ (เฟส 3)
+// =============================================================================
+$table_saraban_incoming = $prefix.'_saraban_incoming';
+if (ensureTable($db, $prefix, $table_saraban_incoming)) {
+    $content[] = '<li class="correct">saraban_incoming: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_incoming)) {
+        $content[] = '<li class="correct">saraban_incoming: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_incoming อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_dispatch — บันทึกการส่งและการตอบรับ (เฟส 3)
+// =============================================================================
+$table_saraban_dispatch = $prefix.'_saraban_dispatch';
+if (ensureTable($db, $prefix, $table_saraban_dispatch)) {
+    $content[] = '<li class="correct">saraban_dispatch: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_dispatch)) {
+        $content[] = '<li class="correct">saraban_dispatch: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_dispatch อัปเกรดสำเร็จ</li>';
 }
