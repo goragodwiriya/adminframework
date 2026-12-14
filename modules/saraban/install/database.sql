@@ -22,6 +22,12 @@
 --   shared        1 = แชร์ให้ผู้ใช้สารบรรณทุกคนในหน่วยงาน (ล้างข้อมูลเฉพาะรายก่อนแชร์)
 -- saraban_template_pin : หมุดของผู้ใช้แต่ละคน template_key = "b-ชื่อ" (ของระบบ) หรือ id
 --
+-- saraban_counter : เลขล่าสุดของแต่ละทะเบียน แยก register (send | certificate | order) หน่วยงาน (unit) และปี พ.ศ.
+--   ออกเลขด้วยการเพิ่ม last_no ในธุรกรรม แถวถูกล็อกจนจบธุรกรรม คำขอพร้อมกันจึงได้เลขไม่ซ้ำ
+-- saraban_number : เลขที่ออกแล้วทุกเลข (ทะเบียน) ไม่ลบ และไม่นำเลขที่ยกเลิกกลับมาใช้
+--   request_key   รหัสคำขอจากหน้าจอ ส่งซ้ำ (เช่น เครือข่ายขาดแล้วกดใหม่) ได้เลขเดิม
+--   status        used | cancelled พร้อมเหตุผล ผู้ยกเลิก และเวลา
+--
 -- ⚠️ แก้ไฟล์นี้แล้วต้องแก้ database.sqlite.sql database.pgsql.sql และ upgrade.php ด้วย
 -- ---------------------------------------------------------------------------
 
@@ -77,4 +83,35 @@ CREATE TABLE `{prefix}_saraban_template_pin` (
   `created_at` datetime NOT NULL,
   PRIMARY KEY (`user_id`,`template_key`),
   KEY `template_key` (`template_key`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `{prefix}_saraban_counter` (
+  `register` varchar(20) NOT NULL,
+  `unit` varchar(100) NOT NULL DEFAULT '',
+  `year` smallint(5) NOT NULL,
+  `last_no` int(11) NOT NULL DEFAULT 0,
+  `updated_at` datetime NOT NULL,
+  PRIMARY KEY (`register`,`unit`,`year`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+
+CREATE TABLE `{prefix}_saraban_number` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `register` varchar(20) NOT NULL,
+  `unit` varchar(100) NOT NULL DEFAULT '',
+  `year` smallint(5) NOT NULL,
+  `seq` int(11) NOT NULL,
+  `doc_no` varchar(100) NOT NULL,
+  `document_id` int(11) DEFAULT NULL,
+  `owner_id` int(11) NOT NULL,
+  `request_key` varchar(64) NOT NULL,
+  `status` varchar(10) NOT NULL DEFAULT 'used',
+  `cancel_reason` varchar(255) NOT NULL DEFAULT '',
+  `cancelled_by` int(11) DEFAULT NULL,
+  `cancelled_at` datetime DEFAULT NULL,
+  `created_at` datetime NOT NULL,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `register_seq` (`register`,`unit`,`year`,`seq`),
+  UNIQUE KEY `request_key` (`request_key`),
+  KEY `document_id` (`document_id`),
+  KEY `owner_id` (`owner_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;

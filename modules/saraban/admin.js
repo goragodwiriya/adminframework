@@ -8,6 +8,7 @@
  * - sarabanEditor   : หน้าร่างหนังสือ — สร้างช่องกรอกจากนิยามแบบที่ API ส่งมา
  *                     แล้ววาดตัวอย่าง A4 จาก "บล็อก" ชุดเดียวกับที่ใช้สร้าง Word/PDF
  * - sarabanTemplates: คลังต้นแบบข้อความ (ใช้ ปักหมุด คัดลอก แชร์ ลบ)
+ * - sarabanNumbers  : ทะเบียนเลข (ดู กรองตามทะเบียนและปี ยกเลิกเลขพร้อมเหตุผล)
  * - sarabanSettings : ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ ตราครุฑ และความพร้อมของตัวแปลง PDF
  *
  * ข้อความที่ผู้ใช้พิมพ์ไม่เคยผ่าน innerHTML — ใส่ด้วย textContent ทุกจุด
@@ -38,6 +39,11 @@ EventManager.on('router:initialized', () => {
   RouterManager.register('/saraban-templates', {
     template: 'saraban/templates.html',
     title: 'คลังต้นแบบ',
+    requireAuth: true
+  });
+  RouterManager.register('/saraban-numbers', {
+    template: 'saraban/numbers.html',
+    title: 'ทะเบียนเลข',
     requireAuth: true
   });
   RouterManager.register('/saraban-settings', {
@@ -230,6 +236,95 @@ function sarabanScrubMessage(scrubbed) {
 /* ------------------------------------------------------------------ */
 /* คลังต้นแบบ                                                           */
 /* ------------------------------------------------------------------ */
+
+window.sarabanNumbers = function (element) {
+  const refs = sarabanRefs(element);
+  const state = {loaded: false};
+
+  const render = (data) => {
+    const rows = data.numbers;
+    if (!rows.length) {
+      refs.list.replaceChildren(sarabanEl('p', 'saraban-empty', 'ยังไม่มีเลขในทะเบียนนี้'));
+      return;
+    }
+    const table = sarabanEl('table', 'saraban-number-table');
+    const head = sarabanEl('tr');
+    const columns = ['ทะเบียน', 'เลขที่', 'เรื่อง', 'ผู้ขอ', 'วันที่ออก', 'สถานะ'];
+    if (data.canModerate || rows.some((row) => row.status === 'used')) columns.push('');
+    columns.forEach((text) => head.appendChild(sarabanEl('th', '', text)));
+    table.appendChild(head);
+    rows.forEach((row) => {
+      const tr = sarabanEl('tr', row.status === 'cancelled' ? 'is-cancelled' : '');
+      tr.appendChild(sarabanEl('td', '', row.register_label + ' ' + row.year));
+      tr.appendChild(sarabanEl('td', '', row.doc_no));
+      const title = sarabanEl('td');
+      if (row.document_id && row.title !== null) {
+        const link = sarabanEl('a', '', row.title || '(ไม่มีเรื่อง)');
+        link.href = '/saraban-edit?id=' + row.document_id;
+        title.appendChild(link);
+      } else {
+        title.textContent = row.document_id ? '(ลบหนังสือแล้ว)' : '';
+      }
+      tr.appendChild(title);
+      tr.appendChild(sarabanEl('td', '', row.owner_name));
+      tr.appendChild(sarabanEl('td', '', row.created_at));
+      tr.appendChild(sarabanEl('td', '', row.status === 'cancelled'
+        ? 'ยกเลิก: ' + row.cancel_reason + ' (' + (row.cancelled_by_name || '') + ' ' + row.cancelled_at + ')'
+        : 'ใช้แล้ว'));
+      if (columns.length > 6) {
+        const cell = sarabanEl('td');
+        if (row.status === 'used') {
+          const cancel = sarabanEl('button', 'btn btn-danger icon-ban', 'ยกเลิก');
+          cancel.type = 'button';
+          cancel.addEventListener('click', async () => {
+            const reason = window.prompt('เหตุผลที่ยกเลิกเลข ' + row.doc_no + ' (เลขที่ยกเลิกจะไม่ถูกนำกลับมาใช้)', '');
+            if (reason === null) return;
+            const result = await sarabanPost('api/saraban/numbers/cancel', {number_id: row.id, reason: reason.trim()});
+            if (!result.ok) {
+              NotificationManager.error(result.message || 'ยกเลิกเลขไม่สำเร็จ');
+              return;
+            }
+            NotificationManager.success(result.message || 'ยกเลิกเลขแล้ว');
+            load();
+          });
+          cell.appendChild(cancel);
+        }
+        tr.appendChild(cell);
+      }
+      table.appendChild(tr);
+    });
+    refs.list.replaceChildren(table);
+  };
+
+  const load = async () => {
+    const result = await sarabanGet('api/saraban/numbers', {register: refs.register.value, year: refs.year.value});
+    if (!result.ok || !result.data) {
+      sarabanNotices(refs.notices, [result.message || 'โหลดทะเบียนเลขไม่สำเร็จ']);
+      return;
+    }
+    sarabanNotices(refs.notices, []);
+    if (!state.loaded) {
+      state.loaded = true;
+      result.data.registers.forEach((item) => {
+        const option = sarabanEl('option', '', item.label);
+        option.value = item.key;
+        refs.register.appendChild(option);
+      });
+      const years = result.data.years.includes(result.data.currentYear) ? result.data.years : [result.data.currentYear, ...result.data.years];
+      years.forEach((year) => {
+        const option = sarabanEl('option', '', String(year));
+        option.value = String(year);
+        refs.year.appendChild(option);
+      });
+      refs.scope.textContent = result.data.canModerate ? 'แสดงเลขของผู้ใช้ทุกคน' : 'แสดงเฉพาะเลขที่คุณออก';
+    }
+    render(result.data);
+  };
+
+  refs.register.addEventListener('change', load);
+  refs.year.addEventListener('change', load);
+  load();
+};
 
 window.sarabanTemplates = function (element) {
   const refs = sarabanRefs(element);
@@ -500,6 +595,9 @@ window.sarabanEditor = function (element) {
     salutations: {},
     closings: [],
     salutationGroups: [],
+    register: null,
+    number: null,
+    numberKey: '',
     garuda: null,
     converterReady: false,
     data: {},
@@ -542,6 +640,79 @@ window.sarabanEditor = function (element) {
   /* ----- ช่องกรอก ----- */
 
   const fieldId = (name) => 'saraban-field-' + name;
+
+  /* ----- ทะเบียนเลข ----- */
+
+  const renderNumber = (input) => {
+    const box = fields.doc_no_box;
+    if (!box) return;
+    const number = state.number;
+    input.readOnly = Boolean(number);
+    if (number) {
+      const text = sarabanEl('span', 'saraban-number-text', 'เลขจาก' + number.register_label + ' ปี ' + number.year + ' ออกเมื่อ ' + number.created_at);
+      const cancel = sarabanEl('button', 'btn btn-danger icon-ban', 'ยกเลิกเลข');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => cancelNumber(input));
+      box.replaceChildren(text, cancel);
+    } else {
+      const issue = sarabanEl('button', 'btn icon-number', 'ออกเลขจากทะเบียน');
+      issue.type = 'button';
+      issue.addEventListener('click', () => issueNumber(input, issue));
+      const hint = sarabanEl('span', 'saraban-hint', state.register === 'order'
+        ? 'ระบบนับเลขคำสั่งแยกตามส่วนราชการและปี พ.ศ.'
+        : 'พิมพ์รหัสหน่วยงานในช่องนี้ก่อน เช่น นร 0105/ ระบบนับเลขแยกตามรหัสหน่วยงานและปี พ.ศ.');
+      box.replaceChildren(issue, hint);
+    }
+  };
+
+  const issueNumber = async (input, button) => {
+    if (state.dirty || state.id === 0) {
+      if (!(await save())) return;
+    }
+    // รหัสคำขอคงไว้จนกว่าจะได้คำตอบ กดซ้ำหลังเครือข่ายขาดจึงได้เลขเดิม
+    if (!state.numberKey) {
+      state.numberKey = window.crypto && window.crypto.randomUUID ? window.crypto.randomUUID() : String(Date.now()) + '-' + Math.random().toString(16).slice(2);
+    }
+    button.disabled = true;
+    const result = await sarabanPost('api/saraban/numbers/issue', {id: state.id, request_key: state.numberKey});
+    button.disabled = false;
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'ออกเลขไม่สำเร็จ ลองกดอีกครั้งได้ ระบบจะไม่ออกเลขซ้ำ');
+      return;
+    }
+    state.numberKey = '';
+    state.number = result.data.number;
+    state.data.doc_no = result.data.doc_no;
+    if (result.data.revision) state.revision = result.data.revision;
+    input.value = result.data.doc_no;
+    renderNumber(input);
+    NotificationManager.success(result.message || 'ออกเลขแล้ว');
+    requestPreview();
+  };
+
+  const cancelNumber = async (input) => {
+    const number = state.number;
+    const reason = window.prompt('เหตุผลที่ยกเลิกเลข ' + number.doc_no + ' (เลขที่ยกเลิกจะไม่ถูกนำกลับมาใช้)', '');
+    if (reason === null) return;
+    if (reason.trim().length < 3) {
+      NotificationManager.error('กรุณาระบุเหตุผลที่ยกเลิกเลข');
+      return;
+    }
+    const result = await sarabanPost('api/saraban/numbers/cancel', {number_id: number.id, reason: reason.trim()});
+    if (!result.ok || !result.data) {
+      NotificationManager.error(result.message || 'ยกเลิกเลขไม่สำเร็จ');
+      return;
+    }
+    state.number = null;
+    if (result.data.revision) {
+      state.revision = result.data.revision;
+      state.data.doc_no = result.data.doc_no;
+      input.value = result.data.doc_no;
+    }
+    renderNumber(input);
+    NotificationManager.success(result.message || 'ยกเลิกเลขแล้ว');
+    requestPreview();
+  };
 
   const buildField = (def) => {
     const wrap = sarabanEl('div', 'saraban-field');
@@ -638,6 +809,14 @@ window.sarabanEditor = function (element) {
       changed();
     });
     wrap.appendChild(input);
+
+    // ออกเลขจากทะเบียน ใต้ช่อง "ที่"
+    if (def.name === 'doc_no' && state.register) {
+      const box = sarabanEl('div', 'saraban-number');
+      wrap.appendChild(box);
+      fields.doc_no_box = box;
+      renderNumber(input);
+    }
 
     // ตารางภาคผนวก 2 ย่อ ใต้ช่องคำขึ้นต้น
     if (def.kind === 'salutation' && state.salutationGroups.length) {
@@ -1015,6 +1194,8 @@ window.sarabanEditor = function (element) {
     state.salutations = result.data.salutations || {};
     state.closings = result.data.closings || [];
     state.salutationGroups = result.data.salutationGroups || [];
+    state.register = result.data.register || null;
+    state.number = doc.number || null;
     state.garuda = result.data.garuda;
     state.converterReady = result.data.converter.ready;
     refs.title.textContent = (doc.id ? 'แก้ไข' : 'ร่าง') + state.form.label;

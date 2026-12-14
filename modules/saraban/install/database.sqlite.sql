@@ -53,3 +53,32 @@ CREATE TABLE "{prefix}_saraban_template_pin" (
   PRIMARY KEY ("user_id", "template_key")
 );
 CREATE INDEX "{prefix}_saraban_template_pin_template_key" ON "{prefix}_saraban_template_pin" ("template_key");
+
+CREATE TABLE "{prefix}_saraban_counter" (
+  "register" varchar(20) NOT NULL,
+  "unit" varchar(100) NOT NULL DEFAULT '',
+  "year" smallint(5) NOT NULL,
+  "last_no" int(11) NOT NULL DEFAULT 0,
+  "updated_at" datetime NOT NULL,
+  PRIMARY KEY ("register", "unit", "year")
+);
+CREATE TABLE "{prefix}_saraban_number" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "register" varchar(20) NOT NULL,
+  "unit" varchar(100) NOT NULL DEFAULT '',
+  "year" smallint(5) NOT NULL,
+  "seq" int(11) NOT NULL,
+  "doc_no" varchar(100) NOT NULL,
+  "document_id" int(11) DEFAULT NULL,
+  "owner_id" int(11) NOT NULL,
+  "request_key" varchar(64) NOT NULL,
+  "status" varchar(10) NOT NULL DEFAULT 'used',
+  "cancel_reason" varchar(255) NOT NULL DEFAULT '',
+  "cancelled_by" int(11) DEFAULT NULL,
+  "cancelled_at" datetime DEFAULT NULL,
+  "created_at" datetime NOT NULL
+);
+CREATE UNIQUE INDEX "{prefix}_saraban_number_register_seq" ON "{prefix}_saraban_number" ("register", "unit", "year", "seq");
+CREATE UNIQUE INDEX "{prefix}_saraban_number_request_key" ON "{prefix}_saraban_number" ("request_key");
+CREATE INDEX "{prefix}_saraban_number_document_id" ON "{prefix}_saraban_number" ("document_id");
+CREATE INDEX "{prefix}_saraban_number_owner_id" ON "{prefix}_saraban_number" ("owner_id");
