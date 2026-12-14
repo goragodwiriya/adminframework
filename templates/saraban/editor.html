@@ -1,0 +1,38 @@
+<!-- ร่างหนังสือ (/saraban-edit?id=N หรือ ?type=external|internal|order|announcement)
+     หน้าทั้งหน้าสร้างจากนิยามแบบที่ API ส่งมา (modules/saraban/models/forms.php) โดย sarabanEditor ใน modules/saraban/admin.js -->
+<div class="card-groups saraban saraban-editor" data-script="sarabanEditor">
+  <header>
+    <div>
+      <h1 class="icon-edit" data-ref="title">ร่างหนังสือ</h1>
+      <p data-ref="subtitle">กำลังโหลด…</p>
+    </div>
+    <div class="saraban-actions">
+      <span class="saraban-state" data-ref="state" aria-live="polite"></span>
+      <button type="button" class="btn btn-primary icon-save" data-ref="save" disabled>บันทึก</button>
+      <button type="button" class="btn icon-word" data-ref="docx" disabled>Word</button>
+      <button type="button" class="btn icon-pdf" data-ref="pdf" disabled>PDF</button>
+    </div>
+  </header>
+  <div class="content-body">
+    <div class="saraban-conflict" data-ref="conflict" role="alert" hidden>
+      <p>มีการบันทึกเอกสารนี้จากหน้าต่างอื่นหลังจากที่คุณเปิดมา ระบบจึงไม่บันทึกทับ เลือกว่าจะทำอย่างไรกับข้อความที่คุณแก้ไว้</p>
+      <div>
+        <button type="button" class="btn btn-primary" data-ref="saveCopy">บันทึกที่แก้เป็นฉบับใหม่</button>
+        <button type="button" class="btn" data-ref="reload">เปิดฉบับล่าสุด (ทิ้งที่แก้)</button>
+      </div>
+    </div>
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <div class="saraban-switch" role="tablist">
+      <button type="button" class="btn" data-ref="showForm" aria-pressed="true">กรอกข้อมูล</button>
+      <button type="button" class="btn" data-ref="showPreview" aria-pressed="false">ดูตัวอย่าง</button>
+    </div>
+    <div class="saraban-workspace" data-ref="workspace">
+      <form class="saraban-form" data-ref="form" novalidate autocomplete="off"></form>
+      <section class="saraban-preview-pane" aria-label="ตัวอย่างหนังสือ">
+        <ul class="saraban-checks" data-ref="checks"></ul>
+        <div class="saraban-preview" data-ref="preview"></div>
+        <p class="saraban-preview-note">ตัวอย่างนี้ใช้ฟอนต์ในเครื่องของคุณ การตัดบรรทัดและตัดหน้าที่แน่นอนให้ดูจากไฟล์ PDF</p>
+      </section>
+    </div>
+  </div>
+</div>

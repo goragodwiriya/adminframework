@@ -1,0 +1,551 @@
+<?php
+/**
+ * @filesource modules/saraban/tests/cli-test.php
+ *
+ * ชุดทดสอบเฟส 1 ของโมดูลสารบรรณ (รันจากบรรทัดคำสั่งเท่านั้น)
+ *
+ *   php modules/saraban/tests/cli-test.php            ทดสอบทั้งหมด
+ *   php modules/saraban/tests/cli-test.php --no-db    ข้ามส่วนที่ต้องใช้ฐานข้อมูล
+ *   php modules/saraban/tests/cli-test.php --keep     เก็บไฟล์ที่สร้างไว้ดู (บอกตำแหน่งตอนจบ)
+ *
+ * ส่วนที่ต้องใช้ฐานข้อมูลจะสร้างผู้ใช้ทดสอบชั่วคราว 3 คน แล้วลบทิ้ง (พร้อมเอกสารของเขา) ตอนจบ
+ * ส่วนที่ตรวจ PDF ต้องมี LibreOffice และใช้ pdfinfo / pdftotext / pdffonts (poppler-utils)
+ * ถ้าไม่มีเครื่องมือใด ข้อที่เกี่ยวข้องจะขึ้นว่า SKIP แทนการล้ม
+ *
+ * @copyright 2026 Goragod.com
+ * @license https://www.kotchasan.com/license/
+ */
+
+if (PHP_SAPI !== 'cli') {
+    http_response_code(404);
+    exit;
+}
+
+$root = dirname(__DIR__, 3);
+chdir($root);
+$options = array_slice($argv, 1);
+$useDb = !in_array('--no-db', $options, true);
+$keep = in_array('--keep', $options, true);
+
+$_SERVER['HTTP_HOST'] = 'localhost';
+$_SERVER['REQUEST_URI'] = '/api.php';
+$_SERVER['SCRIPT_NAME'] = '/api.php';
+$_SERVER['REQUEST_METHOD'] = 'GET';
+$_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+ini_set('session.save_path', sys_get_temp_dir());
+@session_start();
+include $root.'/load.php';
+Kotchasan::createWebApplication('Gcms\Config');
+
+use Saraban\Docx\Model as Docx;
+use Saraban\Forms\Model as Forms;
+use Saraban\Layout\Model as Layout;
+use Saraban\Pdf\Model as Pdf;
+
+// ---------------------------------------------------------------- helpers
+
+$results = ['pass' => 0, 'fail' => 0, 'skip' => 0];
+$workdir = sys_get_temp_dir().'/saraban-test-'.bin2hex(random_bytes(4));
+mkdir($workdir, 0700, true);
+
+function check($name, $ok, $detail = '')
+{
+    global $results;
+    $results[$ok ? 'pass' : 'fail']++;
+    echo ($ok ? '  PASS ' : '  FAIL ').$name.($detail !== '' ? ' — '.$detail : '')."\n";
+
+    return $ok;
+}
+
+function skip($name, $why)
+{
+    global $results;
+    $results['skip']++;
+    echo '  SKIP '.$name.' — '.$why."\n";
+}
+
+function section($title)
+{
+    echo "\n".$title."\n";
+}
+
+function tool($name)
+{
+    foreach (['/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $dir) {
+        if (is_executable($dir.$name)) {
+            return $dir.$name;
+        }
+    }
+
+    return null;
+}
+
+function run(array $cmd)
+{
+    $proc = proc_open($cmd, [1 => ['pipe', 'w'], 2 => ['pipe', 'w']], $pipes);
+    if (!is_resource($proc)) {
+        return null;
+    }
+    $out = stream_get_contents($pipes[1]);
+    fclose($pipes[1]);
+    fclose($pipes[2]);
+
+    return proc_close($proc) === 0 ? $out : null;
+}
+
+/**
+ * ข้อความในหน้า PDF (หน้าเดียว หรือทั้งไฟล์เมื่อ $page = 0)
+ */
+function pdfText($file, $page = 0)
+{
+    $bin = tool('pdftotext');
+    if (!$bin) {
+        return null;
+    }
+    $cmd = [$bin, '-layout'];
+    if ($page > 0) {
+        array_push($cmd, '-f', (string) $page, '-l', (string) $page);
+    }
+    array_push($cmd, $file, '-');
+
+    return run($cmd);
+}
+
+function pdfPages($file)
+{
+    $bin = tool('pdfinfo');
+    if (!$bin) {
+        return null;
+    }
+    $out = run([$bin, $file]);
+
+    return $out !== null && preg_match('/^Pages:\s+(\d+)/m', $out, $m) ? (int) $m[1] : null;
+}
+
+/**
+ * ตัดช่องว่างทั้งหมด เพื่อเทียบข้อความภาษาไทยที่ pdftotext อาจแทรกช่องว่าง
+ */
+function squash($text)
+{
+    return preg_replace('/\s+/u', '', (string) $text);
+}
+
+function samples()
+{
+    return [
+        'external' => [
+            'doc_no' => 'นร 0105/123', 'agency' => 'สำนักงานทดสอบ',
+            'address' => "ถนนพิษณุโลก เขตดุสิต\nกรุงเทพมหานคร 10300", 'doc_date' => '2026-12-14',
+            'subject' => 'ขอเชิญประชุมคณะทำงาน', 'salutation' => 'เรียน', 'recipient' => 'ผู้ว่าราชการจังหวัดเชียงใหม่',
+            'references' => "หนังสือ ที่ นร 0105/100\nหนังสือ ที่ นร 0105/101", 'enclosures' => 'กำหนดการประชุม',
+            'body_cause' => 'ด้วยสำนักงานมีความประสงค์จะจัดการประชุมเพื่อทดสอบระบบสารบรรณ',
+            'body_purpose' => 'ในการนี้ จึงขอเชิญท่านเข้าร่วมประชุม', 'body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณา',
+            'closing' => 'ขอแสดงความนับถือ', 'signer_name' => 'นายสมชาย ใจดี',
+            'signer_position' => "ผู้อำนวยการกองกลาง\nปฏิบัติราชการแทน", 'owner_unit' => 'กองกลาง',
+            'phone' => '0 2123 4567', 'email' => 'saraban@example.go.th'
+        ],
+        'internal' => [
+            'agency' => 'กองกลาง', 'phone' => '1234', 'doc_no' => 'ศธ 0201/45', 'doc_date' => '2026-12-14',
+            'subject' => 'ขออนุมัติจัดซื้อวัสดุ', 'salutation' => 'เรียน', 'recipient' => 'ผู้อำนวยการ',
+            'body_cause' => 'ด้วยมีความจำเป็นต้องใช้วัสดุสำนักงาน', 'body_purpose' => 'จึงขออนุมัติจัดซื้อ',
+            'body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณาอนุมัติ', 'signer_name' => 'นางสาวสมหญิง รักงาน',
+            'signer_position' => 'นักจัดการงานทั่วไป'
+        ],
+        'order' => [
+            'agency' => 'กรมทดสอบ', 'doc_no' => '15/2569', 'subject' => 'แต่งตั้งคณะทำงาน',
+            'body' => "อาศัยอำนาจตามความในมาตรา 32\n1. นายหนึ่ง ทดสอบ\n2. นายสอง ทดสอบ",
+            'effective' => ['mode' => 'date', 'date' => '2027-01-01'], 'doc_date' => '2026-12-14',
+            'signer_name' => 'นายใหญ่ มากบารมี', 'signer_position' => 'อธิบดีกรมทดสอบ'
+        ],
+        'announcement' => [
+            'agency' => 'สำนักงานจังหวัดทดสอบ', 'subject' => 'รับสมัครบุคคลเพื่อเลือกสรร',
+            'body' => 'ด้วยสำนักงานจังหวัดทดสอบจะรับสมัครบุคคลเพื่อเลือกสรรเป็นพนักงานราชการ',
+            'doc_date' => '2026-12-14', 'signer_name' => 'นายผู้ว่า ทดสอบ', 'signer_position' => 'ผู้ว่าราชการจังหวัดทดสอบ'
+        ]
+    ];
+}
+
+function render($type, array $data, $garuda = null)
+{
+    $clean = Forms::sanitize($type, array_merge(Forms::defaults($type), $data));
+
+    return Docx::render(Layout::build($type, $clean), ['title' => isset($clean['subject']) ? $clean['subject'] : ''], $garuda);
+}
+
+function zipParts($docx)
+{
+    global $workdir;
+    $file = $workdir.'/zip-'.bin2hex(random_bytes(4)).'.docx';
+    file_put_contents($file, $docx);
+    $zip = new ZipArchive();
+    $parts = [];
+    if ($zip->open($file) === true) {
+        for ($i = 0; $i < $zip->numFiles; $i++) {
+            $name = $zip->getNameIndex($i);
+            $parts[$name] = $zip->getFromIndex($i);
+        }
+        $zip->close();
+    }
+    unlink($file);
+
+    return $parts;
+}
+
+function save($name, $content)
+{
+    global $workdir;
+    $file = $workdir.'/'.$name;
+    file_put_contents($file, $content);
+
+    return $file;
+}
+
+$status = Pdf::status();
+$canPdf = !empty($status['ready']);
+$hasPoppler = tool('pdftotext') && tool('pdfinfo');
+
+// แครุฑทดสอบ (วงรีสีดำ) — ไม่ใช่ภาพจริง ใช้ตรวจแค่ว่าภาพเข้าไปในไฟล์
+$garuda = null;
+if (function_exists('imagecreatetruecolor')) {
+    $im = imagecreatetruecolor(270, 300);
+    imagesavealpha($im, true);
+    imagefill($im, 0, 0, imagecolorallocatealpha($im, 0, 0, 0, 127));
+    imagefilledellipse($im, 135, 150, 260, 290, imagecolorallocate($im, 0, 0, 0));
+    $garuda = $workdir.'/garuda.png';
+    imagepng($im, $garuda);
+}
+
+echo "ตัวแปลง PDF: ".($canPdf ? $status['converter'] : 'ไม่พร้อม')."\n";
+echo "ฟอนต์: ขอ ".$status['font']['requested'].' ได้ '.$status['font']['used'].($status['font']['exact'] ? '' : ' (ใช้ฟอนต์ทดแทน)')."\n";
+
+// ---------------------------------------------------------------- 1. แต่ละแบบ
+
+section('1) สร้างหนังสือทั้ง 4 แบบ');
+foreach (samples() as $type => $data) {
+    $clean = Forms::sanitize($type, $data);
+    $check = Forms::validate($type, $clean);
+    check($type.': ข้อมูลตัวอย่างผ่านการตรวจ', empty($check['errors']), json_encode($check['errors'], JSON_UNESCAPED_UNICODE));
+    $docx = render($type, $data, $garuda);
+    $parts = zipParts($docx);
+    $bad = [];
+    foreach ($parts as $name => $xml) {
+        if (substr($name, -4) === '.xml' || substr($name, -5) === '.rels') {
+            $dom = new DOMDocument();
+            if (!@$dom->loadXML($xml)) {
+                $bad[] = $name;
+            }
+        }
+    }
+    check($type.': ไฟล์ Word มีส่วนครบและ XML ถูกต้อง', isset($parts['word/document.xml'], $parts['word/styles.xml'], $parts['[Content_Types].xml']) && empty($bad), implode(', ', $bad));
+    check($type.': ใช้ฟอนต์ TH SarabunPSK ขนาด 16', strpos($parts['word/styles.xml'], 'TH SarabunPSK') !== false && strpos($parts['word/styles.xml'], '<w:sz w:val="32"/>') !== false);
+    if (!$canPdf) {
+        skip($type.': PDF', 'ไม่มีตัวแปลง');
+        continue;
+    }
+    $started = microtime(true);
+    $pdf = Pdf::convert($docx);
+    $file = save($type.'.pdf', $pdf);
+    save($type.'.docx', $docx);
+    check($type.': แปลงเป็น PDF ได้ (LibreOffice เปิดไฟล์ Word ได้)', strncmp($pdf, '%PDF-', 5) === 0, sprintf('%d KB, %.1f วินาที', strlen($pdf) / 1024, microtime(true) - $started));
+    check($type.': ขนาด PDF ไม่เกิน 500 KB', strlen($pdf) < 500 * 1024);
+    if ($hasPoppler) {
+        $text = squash(pdfText($file));
+        check($type.': ดึงข้อความไทยจาก PDF ได้', strpos($text, squash($clean['subject'])) !== false && strpos($text, squash($clean['signer_name'])) !== false);
+        $pages = pdfPages($file);
+        if ($type === 'external') {
+            // ตัวอย่างนี้มีทั้งอ้างถึง สิ่งที่ส่งมาด้วย และไปรษณีย์อิเล็กทรอนิกส์ ส่วนติดต่ออาจขึ้นหน้า 2
+            check($type.': ฉบับเต็มไม่เกิน 2 หน้า', $pages !== null && $pages <= 2, $pages.' หน้า');
+            $short = samples()['external'];
+            unset($short['references'], $short['enclosures'], $short['email']);
+            $shortFile = save('external-short.pdf', Pdf::convert(render('external', $short, $garuda)));
+            check($type.': ฉบับไม่มีอ้างถึงและสิ่งที่ส่งมาด้วยจบใน 1 หน้า', pdfPages($shortFile) === 1);
+        } else {
+            check($type.': หนังสือสั้นมี 1 หน้า', $pages === 1, $pages.' หน้า');
+        }
+        $fonts = run([tool('pdffonts'), $file]);
+        check($type.': ฝังฟอนต์ใน PDF', $fonts !== null && preg_match('/\byes\s+yes\b/', $fonts) === 1);
+    }
+}
+
+// ---------------------------------------------------------------- 2. อักขระพิเศษ
+
+section('2) อักขระพิเศษ');
+$special = 'ทดสอบ & <แท็ก> "อัญประกาศ" \'เดี่ยว\' ฯลฯ ๆ ๑๒๓';
+$data = samples()['external'];
+$data['subject'] = $special;
+$data['body_cause'] = "บรรทัดที่มี\tแท็บ และตัวควบคุม\x07ที่ต้องถูกตัด";
+$clean = Forms::sanitize('external', $data);
+check('ตัดตัวควบคุมออก แต่คงอักขระไทย', strpos($clean['body_cause'], "\x07") === false && strpos($clean['subject'], 'ฯลฯ ๆ ๑๒๓') !== false);
+$parts = zipParts(render('external', $data));
+$dom = new DOMDocument();
+check('ไฟล์ Word ยังเป็น XML ที่ถูกต้อง', @$dom->loadXML($parts['word/document.xml']));
+check('ข้อความเดิมอยู่ครบใน Word', strpos($dom->textContent, $special) !== false);
+check('ข้อมูลแปลกปลอมไม่เข้าแบบฟอร์ม', !array_key_exists('evil', Forms::sanitize('external', ['evil' => 'x'] + $data)));
+$clean = Forms::sanitize('external', ['signer_name' => '(นายสมชาย ใจดี)'] + $data);
+check('ตัดวงเล็บที่ผู้ใช้พิมพ์มาในชื่อผู้ลงนาม', $clean['signer_name'] === 'นายสมชาย ใจดี');
+if ($canPdf && $hasPoppler) {
+    $file = save('special.pdf', Pdf::convert(render('external', $data)));
+    $text = pdfText($file);
+    check('อักขระพิเศษอ่านได้ใน PDF', strpos(squash($text), squash($special)) !== false);
+}
+
+// ---------------------------------------------------------------- 3. ตรวจความครบถ้วน
+
+section('3) การตรวจข้อมูลก่อนส่งออก');
+foreach (array_keys(samples()) as $type) {
+    $check = Forms::validate($type, Forms::sanitize($type, Forms::defaults($type)));
+    check($type.': ฟอร์มว่างถูกห้ามส่งออก', count($check['errors']) > 0, count($check['errors']).' ข้อ');
+}
+$order = samples()['order'];
+$check = Forms::validate('order', Forms::sanitize('order', ['doc_no' => '15-2569'] + $order));
+check('คำสั่ง: เลขที่ผิดรูปแบบเป็นข้อผิดพลาด', count($check['errors']) > 0);
+$check = Forms::validate('order', Forms::sanitize('order', ['doc_no' => '15/2568'] + $order));
+check('คำสั่ง: ปีในเลขที่ไม่ตรงกับวันที่เป็นคำเตือน', empty($check['errors']) && count($check['warnings']) > 0);
+$check = Forms::validate('order', Forms::sanitize('order', ['effective' => ['mode' => 'date', 'date' => '']] + $order));
+check('คำสั่ง: เลือกมีผลตามวันที่แต่ไม่ใส่วันที่เป็นข้อผิดพลาด', count($check['errors']) > 0);
+$ext = samples()['external'];
+$check = Forms::validate('external', Forms::sanitize('external', ['salutation' => 'กราบเรียน', 'closing' => 'ขอแสดงความนับถือ'] + $ext));
+check('ภายนอก: คำขึ้นต้นกับคำลงท้ายไม่คู่กันเป็นคำเตือน', empty($check['errors']) && count($check['warnings']) > 0);
+check('ภายนอก: ตัวอย่างใส่ placeholder แทนช่องว่าง', strpos(json_encode(Layout::build('external', Forms::sanitize('external', [])), JSON_UNESCAPED_UNICODE), '"placeholder":true') !== false);
+$parts = zipParts(render('external', []));
+check('ภายนอก: placeholder ไม่หลุดเข้าไฟล์ Word', strpos($parts['word/document.xml'], '[เรื่อง]') === false);
+
+// ---------------------------------------------------------------- 4. ตราครุฑ
+
+section('4) ตราครุฑ');
+if ($garuda) {
+    $with = zipParts(render('external', samples()['external'], $garuda));
+    $without = zipParts(render('external', samples()['external'], null));
+    check('มีตราครุฑ: ภาพอยู่ในไฟล์และวางในเอกสาร', isset($with['word/media/garuda.png']) && strpos($with['word/document.xml'], '<wp:anchor') !== false);
+    check('ไม่มีตราครุฑ: ไฟล์ยังสร้างได้และไม่มีภาพ', !isset($without['word/media/garuda.png']) && strpos($without['word/document.xml'], '<wp:anchor') === false);
+    $dom = new DOMDocument();
+    check('ไม่มีตราครุฑ: XML ถูกต้อง', @$dom->loadXML($without['word/document.xml']));
+} else {
+    skip('ตราครุฑ', 'ไม่มี GD สำหรับสร้างภาพทดสอบ');
+}
+
+// ---------------------------------------------------------------- 5. หนังสือยาว
+
+section('5) หนังสือยาวหลายหน้า');
+if ($canPdf && $hasPoppler) {
+    $sentence = 'ด้วยสำนักงานได้ดำเนินการตรวจสอบรายละเอียดของโครงการตามที่ได้รับมอบหมายอย่างครบถ้วนแล้ว ';
+    $split = 0;
+    foreach ([14, 17, 20, 23, 26, 29] as $n) {
+        $data = samples()['external'];
+        $data['body_cause'] = str_repeat($sentence, $n);
+        $file = save('long-'.$n.'.pdf', Pdf::convert(render('external', $data, $garuda)));
+        $pages = pdfPages($file);
+        $first = pdfText($file, 1);
+        $closingPage = $namePage = $positionPage = 0;
+        for ($p = 1; $p <= $pages; $p++) {
+            $text = squash(pdfText($file, $p));
+            if ($closingPage === 0 && strpos($text, 'ขอแสดงความนับถือ') !== false) {
+                $closingPage = $p;
+            }
+            if (strpos($text, '(นายสมชายใจดี)') !== false) {
+                $namePage = $p;
+            }
+            if (strpos($text, 'ผู้อำนวยการกองกลาง') !== false) {
+                $positionPage = $p;
+            }
+        }
+        $label = 'เนื้อหา '.$n.' ประโยค ('.$pages.' หน้า)';
+        if ($pages >= 2) {
+            $second = squash(pdfText($file, 2));
+            check($label.': หน้า 1 ไม่มีเลขหน้า หน้า 2 มี "- 2 -"', strpos(squash($first), '-1-') === false && strpos($second, '-2-') === 0);
+        }
+        check($label.': คำลงท้าย ชื่อ และตำแหน่งอยู่หน้าเดียวกัน', $closingPage > 0 && $closingPage === $namePage && $namePage === $positionPage, 'คำลงท้ายหน้า '.$closingPage.' ชื่อหน้า '.$namePage.' ตำแหน่งหน้า '.$positionPage);
+        if ($closingPage > 1 && $closingPage === $namePage) {
+            $split++;
+        }
+    }
+    check('อย่างน้อยหนึ่งกรณีขึ้นหน้าใหม่ก่อนลงนาม', $split > 0);
+} else {
+    skip('หนังสือยาว', 'ต้องมี LibreOffice และ poppler-utils');
+}
+
+// ---------------------------------------------------------------- 6. ตัวแปลงไม่พร้อม
+
+section('6) เครื่องที่ไม่มีตัวแปลง PDF');
+Pdf::$disabled = true;
+$off = Pdf::status();
+check('สถานะแจ้งว่าไม่พร้อม พร้อมข้อความอธิบาย', empty($off['ready']) && !empty($off['messages']));
+try {
+    Pdf::convert(render('internal', samples()['internal']));
+    check('แปลงไม่ได้ต้องแจ้งข้อผิดพลาด', false);
+} catch (\RuntimeException $e) {
+    check('แปลงไม่ได้ต้องแจ้งข้อผิดพลาดภาษาไทย', preg_match('/\p{Thai}/u', $e->getMessage()) === 1, $e->getMessage());
+}
+check('ไฟล์ Word ยังสร้างได้', strlen(render('internal', samples()['internal'])) > 1000);
+Pdf::$disabled = false;
+
+// ---------------------------------------------------------------- 7. ผ่าน API กับฐานข้อมูล
+
+if (!$useDb) {
+    section('7) API และสิทธิ์');
+    skip('API และสิทธิ์', 'สั่ง --no-db');
+} else {
+    section('7) API และสิทธิ์ (ผู้ใช้ทดสอบชั่วคราว)');
+    $db = \Kotchasan\DB::create();
+    $users = [];
+    $csrf = bin2hex(random_bytes(32));
+
+    $makeUser = function ($label, $permission) use ($db, &$users) {
+        $username = 'saraban-test-'.$label.'-'.bin2hex(random_bytes(3)).'@example.invalid';
+        $id = $db->insert('user', [
+            'username' => $username,
+            'salt' => '',
+            'password' => password_hash(bin2hex(random_bytes(16)), PASSWORD_DEFAULT),
+            'status' => 0,
+            'permission' => $permission,
+            'name' => 'ผู้ทดสอบ '.$label,
+            'active' => 1,
+            'created_at' => date('Y-m-d H:i:s')
+        ]);
+        $users[$label] = (int) $id;
+        $tokens = \Index\Auth\Model::generateTokens((int) $id);
+
+        return $tokens['access_token'];
+    };
+
+    $call = function ($class, $method, $http, $token, array $query = [], $body = null) use ($csrf) {
+        $_SESSION[$csrf] = ['times' => 0, 'expired' => time() + 3600, 'created' => time()];
+        $_SERVER['REQUEST_METHOD'] = $http;
+        $request = (new \Kotchasan\Http\Request())->withQueryParams($query)->withHeader('X-CSRF-TOKEN', $csrf);
+        if ($token) {
+            $request = $request->withHeader('Authorization', 'Bearer '.$token);
+        }
+        if ($body !== null) {
+            $request = $request->withParsedBody($body);
+        }
+        $response = (new $class())->$method($request);
+        $content = (string) $response->getBody();
+
+        return [
+            'code' => $response->getStatusCode(),
+            'type' => $response->getHeaderLine('Content-Type'),
+            'cache' => $response->getHeaderLine('Cache-Control'),
+            'body' => $content,
+            'json' => json_decode($content, true)
+        ];
+    };
+    $doc = 'Saraban\Document\Controller';
+    $export = 'Saraban\Export\Controller';
+    $list = 'Saraban\Documents\Controller';
+
+    try {
+        $owner = $makeUser('owner', 'can_use_saraban');
+        $other = $makeUser('other', 'can_use_saraban');
+        $none = $makeUser('none', '');
+
+        // เจ้าของเอกสาร
+        $r = $call($doc, 'index', 'GET', $owner, ['type' => 'external']);
+        check('ผู้มีสิทธิ์เปิดแบบฟอร์มใหม่ได้', $r['code'] === 200 && isset($r['json']['data']['form']));
+        check('คำตอบ API ไม่ถูกแคช', strpos($r['cache'], 'no-store') !== false);
+
+        $data = samples()['external'];
+        $data['subject'] = $special;
+        $r = $call($doc, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $data]);
+        $saved = isset($r['json']['data']) ? (array) $r['json']['data'] : [];
+        $docId = isset($saved['id']) ? (int) $saved['id'] : 0;
+        check('บันทึกร่างใหม่ได้', $r['code'] === 200 && !empty($saved['status']) && $saved['status'] === 'saved' && $docId > 0, $r['body']);
+
+        $r = $call($doc, 'index', 'GET', $owner, ['id' => $docId]);
+        $reopened = isset($r['json']['data']['document']) ? $r['json']['data']['document'] : [];
+        check('เปิดร่างเดิมได้ ข้อมูลตรงกับที่บันทึก', isset($reopened['data']['subject']) && $reopened['data']['subject'] === $special && $reopened['data']['recipient'] === $data['recipient']);
+
+        $r = $call($doc, 'save', 'POST', $owner, [], ['id' => $docId, 'type' => 'external', 'revision' => 1, 'data' => $data]);
+        check('บันทึกซ้ำได้ (รุ่น 2)', isset($r['json']['data']['revision']) && (int) $r['json']['data']['revision'] === 2);
+        $r = $call($doc, 'save', 'POST', $owner, [], ['id' => $docId, 'type' => 'external', 'revision' => 1, 'data' => ['subject' => 'ทับของเก่า'] + $data]);
+        check('บันทึกจากหน้าที่เปิดค้างไว้ (รุ่นเก่า) ถูกกันไว้', isset($r['json']['data']['status']) && $r['json']['data']['status'] === 'conflict');
+        $r = $call($doc, 'index', 'GET', $owner, ['id' => $docId]);
+        check('ข้อมูลไม่ถูกทับหลังชนกัน', $r['json']['data']['document']['data']['subject'] === $special);
+
+        $r = $call($doc, 'index', 'GET', $owner, ['type' => 'external']);
+        check('ร่างใหม่ดึงชื่อส่วนราชการและผู้ลงนามจากฉบับล่าสุด', $r['json']['data']['document']['data']['agency'] === $data['agency'] && $r['json']['data']['document']['data']['signer_name'] === $data['signer_name']);
+
+        $r = $call($export, 'docx', 'GET', $owner, ['id' => $docId]);
+        check('ส่งออก Word ได้', $r['code'] === 200 && strpos($r['type'], 'wordprocessingml') !== false && strncmp($r['body'], 'PK', 2) === 0);
+        check('ไฟล์ส่งออกไม่ถูกแคช', strpos($r['cache'], 'no-store') !== false);
+        if ($canPdf) {
+            $r = $call($export, 'pdf', 'GET', $owner, ['id' => $docId]);
+            check('ส่งออก PDF ได้', $r['code'] === 200 && $r['type'] === 'application/pdf' && strncmp($r['body'], '%PDF-', 5) === 0);
+        }
+        Pdf::$disabled = true;
+        $r = $call($export, 'pdf', 'GET', $owner, ['id' => $docId]);
+        check('ไม่มีตัวแปลง: ตอบ 503 เป็นหน้าอ่านได้', $r['code'] === 503 && strpos($r['type'], 'text/html') !== false);
+        $r = $call($export, 'docx', 'GET', $owner, ['id' => $docId]);
+        check('ไม่มีตัวแปลง: Word ยังส่งออกได้', $r['code'] === 200);
+        Pdf::$disabled = false;
+
+        $r = $call($doc, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'order', 'revision' => 0, 'data' => ['subject' => 'ร่างยังไม่ครบ']]);
+        $draftId = isset($r['json']['data']['id']) ? (int) $r['json']['data']['id'] : 0;
+        check('ร่างที่ยังไม่ครบบันทึกได้ พร้อมรายการที่ขาด', $draftId > 0 && !empty($r['json']['data']['errors']));
+        $r = $call($export, 'docx', 'GET', $owner, ['id' => $draftId]);
+        check('ร่างที่ยังไม่ครบส่งออกไม่ได้ (422)', $r['code'] === 422 && strpos($r['body'], 'ยังส่งออกไม่ได้') !== false);
+
+        $r = $call($doc, 'summary', 'GET', $owner);
+        check('หน้าแรกนับเอกสารของตัวเอง', isset($r['json']['data']['total']) && (int) $r['json']['data']['total'] === 2);
+
+        // ผู้ใช้อื่นที่มีสิทธิ์ แต่ไม่ใช่เจ้าของ
+        $r = $call($doc, 'index', 'GET', $other, ['id' => $docId]);
+        check('ผู้อื่นเปิดเอกสารของคนอื่นไม่ได้ (404)', $r['code'] === 404);
+        $r = $call($export, 'pdf', 'GET', $other, ['id' => $docId]);
+        check('ผู้อื่นส่งออกเอกสารของคนอื่นไม่ได้ (404)', $r['code'] === 404);
+        $r = $call($doc, 'save', 'POST', $other, [], ['id' => $docId, 'type' => 'external', 'revision' => 2, 'data' => ['subject' => 'แก้ของคนอื่น'] + $data]);
+        $status = isset($r['json']['data']['status']) ? $r['json']['data']['status'] : $r['code'];
+        check('ผู้อื่นแก้เอกสารของคนอื่นไม่ได้', $status === 'notfound' || $status === 404, (string) $status);
+        $r = $call($list, 'action', 'POST', $other, [], ['action' => 'delete', 'ids' => [$docId, $draftId]]);
+        check('ผู้อื่นลบเอกสารของคนอื่นไม่ได้', $r['code'] >= 400);
+        $r = $call($list, 'index', 'GET', $other, []);
+        $rows = isset($r['json']['data']['data']) ? $r['json']['data']['data'] : (isset($r['json']['data']) ? $r['json']['data'] : []);
+        check('รายการเอกสารของผู้อื่นว่าง', $r['code'] === 200 && empty($rows), substr($r['body'], 0, 200));
+        $r = $call($doc, 'index', 'GET', $owner, ['id' => $docId]);
+        check('เอกสารของเจ้าของยังอยู่ครบ', $r['code'] === 200 && $r['json']['data']['document']['data']['subject'] === $special);
+
+        // ผู้ไม่มีสิทธิ์ และผู้ที่ไม่ได้ล็อกอิน
+        foreach ([['index', 'GET', ['type' => 'external']], ['summary', 'GET', []]] as $item) {
+            $r = $call($doc, $item[0], $item[1], $none, $item[2]);
+            check('ไม่มีสิทธิ์: document/'.$item[0].' ตอบ 403', $r['code'] === 403);
+        }
+        $r = $call($doc, 'save', 'POST', $none, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $data]);
+        check('ไม่มีสิทธิ์: บันทึกไม่ได้ (403)', $r['code'] === 403);
+        $r = $call($export, 'docx', 'GET', $none, ['id' => $docId]);
+        check('ไม่มีสิทธิ์: ส่งออกไม่ได้ (403)', $r['code'] === 403);
+        $r = $call($list, 'index', 'GET', $none, []);
+        check('ไม่มีสิทธิ์: รายการเอกสารตอบ 403', $r['code'] === 403);
+        $r = $call('Saraban\Settings\Controller', 'index', 'GET', $owner, []);
+        check('ผู้ใช้ทั่วไปเข้าหน้าตั้งค่าไม่ได้ (403)', $r['code'] === 403);
+        $r = $call($export, 'docx', 'GET', null, ['id' => $docId]);
+        check('ไม่ได้ล็อกอิน: ส่งออกไม่ได้ (401)', $r['code'] === 401);
+        $r = $call($doc, 'index', 'GET', null, ['id' => $docId]);
+        check('ไม่ได้ล็อกอิน: เปิดเอกสารไม่ได้ (401)', $r['code'] === 401);
+
+        // เจ้าของลบได้
+        $r = $call($list, 'action', 'POST', $owner, [], ['action' => 'delete', 'ids' => [$docId, $draftId]]);
+        $left = $db->count('saraban_document', [['owner_id', $users['owner']]]);
+        check('เจ้าของลบเอกสารของตัวเองได้', $r['code'] === 200 && (int) $left === 0, 'เหลือ '.$left);
+    } catch (\Throwable $e) {
+        check('ทดสอบ API จบได้โดยไม่มีข้อผิดพลาด', false, get_class($e).': '.$e->getMessage().' @ '.$e->getFile().':'.$e->getLine());
+    } finally {
+        foreach ($users as $id) {
+            $db->delete('saraban_document', [['owner_id', $id]], 0);
+            $db->delete('user_session', [['member_id', $id]], 0);
+            $db->delete('user', [['id', $id]]);
+        }
+        echo '  (ลบผู้ใช้ทดสอบ '.count($users)." คนแล้ว)\n";
+    }
+}
+
+// ---------------------------------------------------------------- สรุป
+
+if ($keep) {
+    echo "\nไฟล์ที่สร้างอยู่ที่ ".$workdir."\n";
+} else {
+    foreach (glob($workdir.'/*') as $file) {
+        unlink($file);
+    }
+    rmdir($workdir);
+}
+printf("\nผล: ผ่าน %d  ไม่ผ่าน %d  ข้าม %d\n", $results['pass'], $results['fail'], $results['skip']);
+exit($results['fail'] > 0 ? 1 : 0);

@@ -1,0 +1,527 @@
+<?php
+/**
+ * @filesource modules/saraban/models/layout.php
+ *
+ * การจัดหน้าหนังสือ — แหล่งเดียวที่ทั้งตัวอย่างบนจอ ไฟล์ Word และ PDF ใช้ร่วมกัน
+ *
+ * ผลลัพธ์เป็นรายการ "บล็อก" ที่ไม่ผูกกับรูปแบบไฟล์ใด
+ *   page   ขนาดกระดาษ ขอบ และเลขหน้า (หน่วย มม.)
+ *   blocks ย่อหน้าเรียงตามลำดับ แต่ละย่อหน้ามี
+ *     runs     [{text, bold?, size?(pt), placeholder?}] | {tab:true} | {image:'garuda', height, x, y}
+ *     align    left | center | right | both | thaiDistribute
+ *     ind      left / right / firstLine / hanging (มม.)
+ *     before   ระยะก่อนย่อหน้า (pt)
+ *     line     ความสูงบรรทัดแบบตายตัว (pt) หรือ null = ตามตัวอักษร
+ *     tabs     [{pos (มม. จากขอบซ้าย), align left|right, leader none|dot}]
+ *     keepNext อยู่หน้าเดียวกับย่อหน้าถัดไป (ใช้รวบกลุ่มลงนาม)
+ *     border   'bottom' = เส้นใต้ย่อหน้า (เส้นคั่นของคำสั่งและประกาศ)
+ *
+ * ตัวสร้าง Word (models/docx.php) และตัวอย่างบนจอ (admin.js) แปลบล็อกชุดเดียวกันนี้
+ * PDF แปลงจากไฟล์ Word อีกทอดหนึ่ง ทั้งสามจึงไม่มีทางจัดหน้าคนละแบบ
+ *
+ * @copyright 2026 Goragod.com
+ * @license https://www.kotchasan.com/license/
+ */
+
+namespace Saraban\Layout;
+
+use Saraban\Forms\Model as Forms;
+
+/**
+ * ตัวจัดหน้า
+ */
+class Model
+{
+    /**
+     * ขนาดตัวอักษรเนื้อหา (pt)
+     */
+    const SIZE = 16;
+
+    /**
+     * ย่อหน้าเนื้อหา (มม.)
+     */
+    const PARA_INDENT = 25;
+
+    /**
+     * ตำแหน่งเริ่มคำลงท้ายและวันที่ = กึ่งกลางตราครุฑ (มม. จากขอบซ้าย)
+     * ครุฑอยู่กึ่งกลางหน้ากระดาษ 105 มม. ลบขอบซ้าย 30 มม.
+     */
+    const CENTER_COLUMN = 75;
+
+    /**
+     * ตำแหน่งเนื้อความหลังป้าย "เรื่อง" และ "เรียน" (มม. จากขอบซ้าย)
+     * ป้ายกว้างราว 10–11 มม. ที่ 16pt จึงเว้นอีกราว 2 มม.
+     */
+    const LABEL_COLUMN = 13;
+
+    /**
+     * ตำแหน่งที่ตั้งส่วนราชการทางขวา (มม. จากขอบซ้าย)
+     */
+    const ADDRESS_COLUMN = 95;
+
+    /**
+     * จัดหน้าหนังสือ
+     *
+     * @param string $type
+     * @param array $data ผ่าน Forms::sanitize() แล้ว
+     *
+     * @return array ['page' => [...], 'blocks' => [...]]
+     */
+    public static function build($type, $data)
+    {
+        $data = array_merge(Forms::defaults($type), $data);
+        switch ($type) {
+            case 'external':
+                $blocks = self::external($data);
+                break;
+            case 'internal':
+                $blocks = self::internal($data);
+                break;
+            case 'order':
+                $blocks = self::proclamation($data, 'order');
+                break;
+            case 'announcement':
+                $blocks = self::proclamation($data, 'announcement');
+                break;
+            default:
+                $blocks = [];
+        }
+
+        return [
+            'page' => self::page(),
+            'blocks' => $blocks
+        ];
+    }
+
+    /**
+     * ขนาดกระดาษและขอบ (A4 ซ้าย 30 ขวา 20 ล่าง 20 มม.)
+     *
+     * ขอบบน 20 มม. ใช้กับหน้า 2 เป็นต้นไป ส่วนหน้าแรกเลื่อนข้อความลงด้วยย่อหน้าเว้นระยะ
+     * เลขหน้าอยู่กึ่งกลางด้านบน หน้าแรกไม่มีเลขหน้า
+     *
+     * @return array
+     */
+    public static function page()
+    {
+        return [
+            'width' => 210,
+            'height' => 297,
+            'margin' => ['top' => 20, 'right' => 20, 'bottom' => 20, 'left' => 30],
+            'header' => 10,
+            'font' => 'TH SarabunPSK',
+            'size' => self::SIZE,
+            'pageNumber' => ['prefix' => '- ', 'suffix' => ' -', 'firstPage' => false]
+        ];
+    }
+
+    /**
+     * หนังสือภายนอก (แบบที่ 1)
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function external($d)
+    {
+        $blocks = [];
+        // ครุฑสูง 3 ซม. กึ่งกลางหน้า ห่างขอบบน 1.5 ซม. — ข้อความเริ่มที่ 3.5 ซม.
+        $blocks[] = self::spacer(15, [self::garuda(30, 'center', 15)]);
+
+        // ที่ ... (ซ้าย) และที่ตั้งส่วนราชการ (ขวา) อยู่ระดับเดียวกับเท้าครุฑ
+        $address = Forms::lines($d['address']);
+        $first = array_shift($address);
+        $blocks[] = self::p(
+            [self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่หนังสือ'), self::tab(), $first === null ? self::hole('ที่ตั้ง') : self::t($first)],
+            ['tabs' => [self::tabStop(self::ADDRESS_COLUMN)]]
+        );
+        foreach ($address as $line) {
+            $blocks[] = self::p([self::t($line)], ['ind' => ['left' => self::ADDRESS_COLUMN]]);
+        }
+
+        // วันที่ เริ่มที่กึ่งกลางครุฑ
+        $blocks[] = self::p([self::date($d, 'doc_date')], ['ind' => ['left' => self::CENTER_COLUMN], 'before' => 6]);
+
+        $blocks[] = self::label('เรื่อง', self::LABEL_COLUMN, [self::value($d, 'subject', 'เรื่อง')], 6);
+        $blocks[] = self::salutation($d, 6);
+        $blocks = array_merge($blocks, self::itemList('อ้างถึง', 17, Forms::lines($d['references'])));
+        $blocks = array_merge($blocks, self::itemList('สิ่งที่ส่งมาด้วย', 33, Forms::lines($d['enclosures'])));
+
+        $blocks = array_merge($blocks, self::body($d, ['body_cause', 'body_purpose', 'body_conclusion']));
+
+        // คำลงท้าย ห่างเนื้อหา 12pt เริ่มที่กึ่งกลางครุฑ แล้วรวบกลุ่มลงนามไว้หน้าเดียวกัน
+        $blocks[] = self::p([self::value($d, 'closing', 'คำลงท้าย')], [
+            'ind' => ['left' => self::CENTER_COLUMN],
+            'before' => 12,
+            'keepNext' => true
+        ]);
+        $blocks = array_merge($blocks, self::signature($d));
+
+        // ส่วนราชการเจ้าของเรื่องและช่องทางติดต่อ — เว้น 3 บรรทัดหลังตำแหน่ง
+        for ($i = 0; $i < 3; ++$i) {
+            $blocks[] = self::p([]);
+        }
+        $contact = [];
+        $contact[] = [self::value($d, 'owner_unit', 'ส่วนราชการเจ้าของเรื่อง')];
+        $contact[] = [self::t('โทร. '), self::value($d, 'phone', 'หมายเลขโทรศัพท์')];
+        if ($d['fax'] !== '') {
+            $contact[] = [self::t('โทรสาร '.$d['fax'])];
+        }
+        if ($d['email'] !== '') {
+            $contact[] = [self::t('ไปรษณีย์อิเล็กทรอนิกส์ '.$d['email'])];
+        }
+        foreach ($contact as $i => $runs) {
+            $blocks[] = self::p($runs, ['keepNext' => $i < count($contact) - 1]);
+        }
+        $copies = Forms::lines($d['copy_to']);
+        if (!empty($copies)) {
+            $list = self::itemList('สำเนาส่ง', 23, $copies);
+            $list[0]['before'] = 12;
+            $blocks = array_merge($blocks, $list);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * หนังสือภายใน / บันทึกข้อความ (แบบที่ 2)
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function internal($d)
+    {
+        $blocks = [];
+        $dots = ['leader' => 'dot'];
+        // ครุฑสูง 1.5 ซม. ชิดขอบซ้าย คู่กับคำว่า "บันทึกข้อความ" ตัวหนา 29pt
+        $blocks[] = self::p(
+            [self::garuda(15, 'margin', 15), self::t('บันทึกข้อความ', ['bold' => true, 'size' => 29])],
+            ['align' => 'center', 'line' => 35]
+        );
+
+        // ส่วนหัวใช้ป้ายตัวหนา 20pt ตามด้วยเส้นประถึงตำแหน่งถัดไป ไม่มีเส้นทึบคั่น
+        $runs = [self::t('ส่วนราชการ', ['bold' => true, 'size' => 20]), self::t(' '), self::value($d, 'agency', 'ส่วนราชการ')];
+        $tabs = [];
+        if ($d['phone'] !== '') {
+            $runs[] = self::tab();
+            $runs[] = self::t('โทร.', ['bold' => true, 'size' => 20]);
+            $runs[] = self::t(' '.$d['phone']);
+            $tabs[] = self::tabStop(105, $dots);
+        }
+        $runs[] = self::tab();
+        $tabs[] = self::tabStop(160, $dots + ['align' => 'right']);
+        $blocks[] = self::p($runs, ['tabs' => $tabs]);
+
+        $blocks[] = self::p([
+            self::t('ที่', ['bold' => true, 'size' => 20]), self::t(' '), self::value($d, 'doc_no', 'เลขที่หนังสือ'),
+            self::tab(),
+            self::t('วันที่', ['bold' => true, 'size' => 20]), self::t(' '), self::date($d, 'doc_date'),
+            self::tab()
+        ], ['tabs' => [self::tabStop(self::CENTER_COLUMN, $dots), self::tabStop(160, $dots + ['align' => 'right'])]]);
+
+        $blocks[] = self::p([
+            self::t('เรื่อง', ['bold' => true, 'size' => 20]), self::t(' '), self::value($d, 'subject', 'เรื่อง'),
+            self::tab()
+        ], ['tabs' => [self::tabStop(160, $dots + ['align' => 'right'])]]);
+
+        $blocks[] = self::salutation($d, 6);
+        $blocks = array_merge($blocks, self::body($d, ['body_cause', 'body_purpose', 'body_conclusion']));
+
+        // ไม่มีคำลงท้าย — เว้น 3 บรรทัดหลังเนื้อหาแล้วลงชื่อ
+        $last = count($blocks) - 1;
+        $blocks[$last]['keepNext'] = true;
+
+        return array_merge($blocks, self::signature($d));
+    }
+
+    /**
+     * คำสั่ง (แบบที่ 4) และประกาศ (แบบที่ 7) — โครงเดียวกัน
+     *
+     * @param array $d
+     * @param string $type order | announcement
+     *
+     * @return array
+     */
+    private static function proclamation($d, $type)
+    {
+        $word = $type === 'order' ? 'คำสั่ง' : 'ประกาศ';
+        $blocks = [];
+        // ครุฑ 3 ซม. กึ่งกลาง ห่างขอบบน 1.5 ซม. ชื่อเรื่องเริ่มใต้เท้าครุฑ
+        $blocks[] = self::spacer(27, [self::garuda(30, 'center', 15)]);
+        $blocks[] = self::p([self::t($word), self::value($d, 'agency', 'ชื่อส่วนราชการ')], ['align' => 'center']);
+        if ($type === 'order') {
+            $blocks[] = self::p([self::t('ที่ '), self::value($d, 'doc_no', 'เลขที่คำสั่ง')], ['align' => 'center']);
+        }
+        $blocks[] = self::p([self::t('เรื่อง '), self::value($d, 'subject', 'เรื่อง')], ['align' => 'center']);
+        // เส้นคั่นสั้นกึ่งกลาง (กว้าง 40 มม.)
+        $blocks[] = self::p([], ['border' => 'bottom', 'ind' => ['left' => 60, 'right' => 60], 'line' => 8]);
+
+        $body = self::body($d, ['body']);
+        if (!empty($body)) {
+            $body[0]['before'] = 12;
+        }
+        $blocks = array_merge($blocks, $body);
+
+        if ($type === 'order') {
+            // วันที่มีผลแยกจากวันสั่ง
+            $effective = isset($d['effective']) ? $d['effective'] : ['mode' => 'now', 'date' => ''];
+            if ($effective['mode'] === 'date') {
+                $text = Forms::thaiDate($effective['date'], true);
+                $runs = [self::t('ทั้งนี้ ตั้งแต่วันที่ '), $text === '' ? self::hole('วันที่มีผล') : self::t($text), self::t(' เป็นต้นไป')];
+            } else {
+                $runs = [self::t('ทั้งนี้ ตั้งแต่บัดนี้เป็นต้นไป')];
+            }
+            $blocks[] = self::p($runs, ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 6, 'align' => 'thaiDistribute']);
+        }
+
+        $date = Forms::thaiDate($d['doc_date'], true);
+        $blocks[] = self::p(
+            [self::t(($type === 'order' ? 'สั่ง' : 'ประกาศ').' ณ วันที่ '), $date === '' ? self::hole('วันที่') : self::t($date)],
+            ['ind' => ['left' => 60], 'before' => 12, 'keepNext' => true]
+        );
+
+        return array_merge($blocks, self::signature($d));
+    }
+
+    /**
+     * กลุ่มลงนาม: เว้น 3 บรรทัด ชื่อในวงเล็บ และตำแหน่งต่อกันทันที
+     * ทุกบรรทัดยกเว้นบรรทัดสุดท้ายผูก keepNext ไว้ จึงไม่ถูกตัดข้ามหน้า
+     *
+     * แนวกึ่งกลางของชื่อ ≈ 90 มม. จากขอบซ้าย (ใต้คำลงท้ายที่เริ่ม 75 มม.)
+     *
+     * @param array $d
+     *
+     * @return array
+     */
+    private static function signature($d)
+    {
+        $blocks = [];
+        for ($i = 0; $i < 3; ++$i) {
+            $blocks[] = self::p([], ['keepNext' => true]);
+        }
+        $name = $d['signer_name'] === '' ? self::hole('ชื่อผู้ลงนาม') : self::t($d['signer_name']);
+        $positions = Forms::lines($d['signer_position']);
+        $blocks[] = self::p([self::t('('), $name, self::t(')')], [
+            'align' => 'center',
+            'ind' => ['left' => 20],
+            'keepNext' => !empty($positions) || $d['signer_position'] === ''
+        ]);
+        if (empty($positions)) {
+            $blocks[] = self::p([self::hole('ตำแหน่ง')], ['align' => 'center', 'ind' => ['left' => 20]]);
+        }
+        foreach ($positions as $i => $line) {
+            $blocks[] = self::p([self::t($line)], [
+                'align' => 'center',
+                'ind' => ['left' => 20],
+                'keepNext' => $i < count($positions) - 1
+            ]);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * เนื้อหา: หนึ่งบรรทัดที่ผู้ใช้พิมพ์ = หนึ่งย่อหน้า ย่อหน้า 2.5 ซม. กระจายแบบไทย
+     * ภาคถัดไปเว้น 6pt
+     *
+     * @param array $d
+     * @param array $sections ชื่อช่อง
+     *
+     * @return array
+     */
+    private static function body($d, $sections)
+    {
+        $blocks = [];
+        foreach ($sections as $s => $name) {
+            foreach (Forms::lines($d[$name]) as $i => $line) {
+                $blocks[] = self::p([self::t($line)], [
+                    'align' => 'thaiDistribute',
+                    'ind' => ['firstLine' => self::PARA_INDENT],
+                    'before' => $i === 0 ? 6 : 0
+                ]);
+            }
+        }
+        if (empty($blocks)) {
+            $blocks[] = self::p([self::hole('เนื้อหา')], ['ind' => ['firstLine' => self::PARA_INDENT], 'before' => 6]);
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * คำขึ้นต้น + ผู้รับ
+     *
+     * @param array $d
+     * @param int $before
+     *
+     * @return array
+     */
+    private static function salutation($d, $before)
+    {
+        $word = $d['salutation'] === '' ? 'เรียน' : $d['salutation'];
+        // "เรียน" ใช้แท็บให้ตรงกับเนื้อของ "เรื่อง" ส่วนคำที่ยาวกว่าใช้วรรค
+        if ($word === 'เรียน') {
+            return self::label($word, self::LABEL_COLUMN, [self::value($d, 'recipient', 'ผู้รับ')], $before);
+        }
+
+        return self::p([self::t($word.' '), self::value($d, 'recipient', 'ผู้รับ')], ['before' => $before]);
+    }
+
+    /**
+     * ป้ายนำหน้า + เนื้อความ โดยบรรทัดที่ล้นตรงกับเนื้อความ (hanging indent)
+     *
+     * @param string $label
+     * @param float $width มม.
+     * @param array $runs
+     * @param float $before
+     *
+     * @return array
+     */
+    private static function label($label, $width, $runs, $before = 0)
+    {
+        return self::p(array_merge([self::t($label), self::tab()], $runs), [
+            'ind' => ['left' => $width, 'hanging' => $width],
+            'tabs' => [self::tabStop($width)],
+            'before' => $before
+        ]);
+    }
+
+    /**
+     * รายการหลายข้อ เช่น อ้างถึง สิ่งที่ส่งมาด้วย — มีข้อเดียวไม่ใส่เลข
+     *
+     * @param string $label
+     * @param float $width
+     * @param array $items
+     *
+     * @return array
+     */
+    private static function itemList($label, $width, $items)
+    {
+        $blocks = [];
+        $count = count($items);
+        foreach ($items as $i => $item) {
+            $text = $count > 1 ? ($i + 1).'. '.$item : $item;
+            if ($i === 0) {
+                $blocks[] = self::label($label, $width, [self::t($text)], 6);
+            } else {
+                $blocks[] = self::p([self::t($text)], ['ind' => ['left' => $width]]);
+            }
+        }
+
+        return $blocks;
+    }
+
+    /**
+     * ย่อหน้าเว้นระยะความสูงตายตัว ใช้ดันข้อความลงและเป็นที่ยึดตราครุฑ
+     *
+     * @param float $mm
+     * @param array $runs
+     *
+     * @return array
+     */
+    private static function spacer($mm, $runs = [])
+    {
+        return self::p($runs, ['line' => round($mm * 72 / 25.4, 2)]);
+    }
+
+    /**
+     * ตราครุฑ ยึดกับหน้ากระดาษ
+     *
+     * @param float $height มม.
+     * @param string $x center = กึ่งกลางหน้า | margin = ชิดขอบซ้าย
+     * @param float $y มม. จากขอบบนกระดาษ
+     *
+     * @return array
+     */
+    private static function garuda($height, $x, $y)
+    {
+        return ['image' => 'garuda', 'height' => $height, 'x' => $x, 'y' => $y];
+    }
+
+    /**
+     * @param array $runs
+     * @param array $options
+     *
+     * @return array
+     */
+    private static function p($runs, $options = [])
+    {
+        return array_merge([
+            'runs' => $runs,
+            'align' => 'left',
+            'ind' => [],
+            'before' => 0,
+            'line' => null,
+            'tabs' => [],
+            'keepNext' => false,
+            'border' => null
+        ], $options);
+    }
+
+    /**
+     * @param string $text
+     * @param array $options bold, size
+     *
+     * @return array
+     */
+    private static function t($text, $options = [])
+    {
+        return array_merge(['text' => (string) $text], $options);
+    }
+
+    /**
+     * @return array
+     */
+    private static function tab()
+    {
+        return ['tab' => true];
+    }
+
+    /**
+     * @param float $pos
+     * @param array $options
+     *
+     * @return array
+     */
+    private static function tabStop($pos, $options = [])
+    {
+        return array_merge(['pos' => $pos, 'align' => 'left', 'leader' => 'none'], $options);
+    }
+
+    /**
+     * ช่องที่ยังว่าง — ตัวอย่างบนจอแสดงเป็นตัวจาง (ไฟล์ที่ส่งออกไม่มี เพราะช่องบังคับว่างจะส่งออกไม่ได้)
+     *
+     * @param string $label
+     *
+     * @return array
+     */
+    private static function hole($label)
+    {
+        return ['text' => '['.$label.']', 'placeholder' => true];
+    }
+
+    /**
+     * @param array $d
+     * @param string $name
+     * @param string $label
+     *
+     * @return array
+     */
+    private static function value($d, $name, $label)
+    {
+        return isset($d[$name]) && $d[$name] !== '' ? self::t($d[$name]) : self::hole($label);
+    }
+
+    /**
+     * @param array $d
+     * @param string $name
+     *
+     * @return array
+     */
+    private static function date($d, $name)
+    {
+        $text = Forms::thaiDate($d[$name]);
+
+        return $text === '' ? self::hole('วันที่') : self::t($text);
+    }
+}
