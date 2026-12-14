@@ -18,3 +18,17 @@ CREATE TABLE "{prefix}_saraban_document" (
 );
 CREATE INDEX "{prefix}_saraban_document_owner_updated" ON "{prefix}_saraban_document" ("owner_id", "updated_at");
 CREATE INDEX "{prefix}_saraban_document_owner_type" ON "{prefix}_saraban_document" ("owner_id", "doc_type");
+
+CREATE TABLE "{prefix}_saraban_directory" (
+  "id" INTEGER PRIMARY KEY AUTOINCREMENT,
+  "kind" varchar(10) NOT NULL,
+  "name" varchar(255) NOT NULL DEFAULT '',
+  "position" text DEFAULT NULL,
+  "acting" varchar(30) NOT NULL DEFAULT '',
+  "acting_for" varchar(255) NOT NULL DEFAULT '',
+  "salutation" varchar(100) NOT NULL DEFAULT '',
+  "sort" int(11) NOT NULL DEFAULT 0,
+  "created_at" datetime NOT NULL,
+  "updated_at" datetime NOT NULL
+);
+CREATE INDEX "{prefix}_saraban_directory_kind_sort" ON "{prefix}_saraban_directory" ("kind", "sort");

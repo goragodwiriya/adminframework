@@ -3,10 +3,31 @@
   <header>
     <div>
       <h1 class="icon-config">ตั้งค่าสารบรรณ</h1>
-      <p>ตราครุฑที่ใช้ในหนังสือ และความพร้อมของการสร้าง PDF บนเซิร์ฟเวอร์</p>
+      <p>ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ ตราครุฑ และความพร้อมของการสร้าง PDF บนเซิร์ฟเวอร์</p>
     </div>
   </header>
   <div class="content-body">
+    <section class="saraban-panel">
+      <h2>ข้อมูลหน่วยงาน</h2>
+      <p>ร่างหนังสือฉบับใหม่ใช้ค่าเหล่านี้เติมช่องที่ยังว่าง หนังสือที่บันทึกไปแล้วเก็บค่าของตัวเอง แก้ที่นี่ทีหลังฉบับเดิมไม่เปลี่ยน</p>
+      <div class="saraban-org" data-ref="org"></div>
+      <div class="saraban-actions">
+        <button type="button" class="btn btn-primary icon-save" data-ref="saveOrg">บันทึกข้อมูลหน่วยงาน</button>
+      </div>
+      <p class="saraban-error" data-ref="orgError" hidden></p>
+    </section>
+    <section class="saraban-panel">
+      <h2>ผู้ลงนาม</h2>
+      <p>เลือกใช้ได้ในหน้าร่างหนังสือ ระบบพิมพ์คำว่ารักษาราชการแทนหรือปฏิบัติราชการแทนใต้ตำแหน่งให้</p>
+      <ul class="saraban-directory" data-ref="signers"></ul>
+      <div class="saraban-entry" data-ref="signerForm"></div>
+    </section>
+    <section class="saraban-panel">
+      <h2>สมุดผู้รับ</h2>
+      <p>ผู้รับที่ส่งถึงบ่อย เลือกชื่อในช่อง "เรียน" หรือ "ถึง" แล้วระบบใส่คำขึ้นต้นให้</p>
+      <ul class="saraban-directory" data-ref="recipients"></ul>
+      <div class="saraban-entry" data-ref="recipientForm"></div>
+    </section>
     <section class="saraban-panel">
       <h2>ตราครุฑ</h2>
       <p>อัปโหลดภาพครุฑตามแบบที่ราชการกำหนด เป็น PNG พื้นโปร่งใส (หรือ JPG) สูงอย่างน้อย 350 พิกเซล ไม่เกิน 2 MB ระบบย่อขนาดในหนังสือให้เอง (สูง 3 ซม. ในหนังสือภายนอก คำสั่ง ประกาศ และ 1.5 ซม. ในบันทึกข้อความ)</p>

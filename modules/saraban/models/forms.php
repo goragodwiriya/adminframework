@@ -32,6 +32,11 @@ class Model
     ];
 
     /**
+     * ตัวเลือกตัวเลขในหนังสือ
+     */
+    const DIGIT_OPTIONS = [['value' => 'arabic', 'label' => 'เลขอารบิก (1 2 3)'], ['value' => 'thai', 'label' => 'เลขไทย (๑ ๒ ๓)']];
+
+    /**
      * ทะเบียนแบบ
      *
      * code   เลขแบบท้ายระเบียบ · clause ข้อของระเบียบ · version รุ่นแบบปัจจุบัน
@@ -52,7 +57,7 @@ class Model
             ]
         ];
 
-        return [
+        $forms = [
             'external' => [
                 'code' => 1,
                 'clause' => 11,
@@ -224,6 +229,18 @@ class Model
                 ]
             ]
         ] + self::phase2($signer);
+        // ทุกแบบเลือกเลขไทยหรืออารบิกได้ ค่าเริ่มต้นมาจากตั้งค่าหน่วยงาน และเก็บไว้กับฉบับ
+        foreach ($forms as $type => $form) {
+            $forms[$type]['fields'][] = [
+                'key' => 'print',
+                'title' => 'การพิมพ์',
+                'fields' => [
+                    ['name' => 'digits', 'label' => 'ตัวเลขในหนังสือ', 'kind' => 'select', 'default' => 'arabic', 'options' => self::DIGIT_OPTIONS, 'hint' => 'เลือกเลขไทยแล้วตัวเลขทุกตัวในหนังสือ รวมเลขหน้า จะพิมพ์เป็นเลขไทย']
+                ]
+            ];
+        }
+
+        return $forms;
     }
 
     /**
@@ -896,6 +913,18 @@ class Model
     public static function arabicDigits($text)
     {
         return str_replace(['๐', '๑', '๒', '๓', '๔', '๕', '๖', '๗', '๘', '๙'], ['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], $text);
+    }
+
+    /**
+     * แปลงเลขอารบิกเป็นเลขไทย
+     *
+     * @param string $text
+     *
+     * @return string
+     */
+    public static function thaiDigits($text)
+    {
+        return str_replace(['0', '1', '2', '3', '4', '5', '6', '7', '8', '9'], ['๐', '๑', '๒', '๓', '๔', '๕', '๖', '๗', '๘', '๙'], $text);
     }
 
     /**

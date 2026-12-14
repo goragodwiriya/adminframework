@@ -92,7 +92,8 @@ class Model extends \Kotchasan\Model
             }
         }
 
-        return $data;
+        // ช่องที่ฉบับก่อนของผู้ใช้ไม่มีให้ ใช้ค่าของหน่วยงาน
+        return \Saraban\Org\Model::fill($type, $data);
     }
 
     /**
