@@ -157,7 +157,7 @@ class Model
         $where = [['register', $register], ['unit', $unit], ['year', $year]];
         $now = date('Y-m-d H:i:s');
         // สร้างแถวตัวนับนอกธุรกรรม (PostgreSQL ยกเลิกทั้งธุรกรรมเมื่อคำสั่งใดผิด) คำขอพร้อมกันที่สร้างชนกันไม่เป็นไร
-        // ใช้ first() แทน exists(): DB::exists() ของ Kotchasan ใส่ `_exists` แบบ MySQL ซึ่ง PostgreSQL ไม่รับ
+        // ใช้ first() ได้ผลเท่า exists() และไม่ขึ้นกับรุ่นของแกน (DB::exists() รุ่นก่อนใช้ไม่ได้บน PostgreSQL)
         if (!$db->first('saraban_counter', $where, ['last_no'])) {
             try {
                 $db->insert('saraban_counter', ['register' => $register, 'unit' => $unit, 'year' => $year, 'last_no' => 0, 'updated_at' => $now]);
