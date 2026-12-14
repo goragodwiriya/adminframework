@@ -1,0 +1,207 @@
+/* modules/saraban/styles.css — ทุกคลาสขึ้นต้นด้วย saraban- */
+
+/* ----- ข้อความแจ้ง ----- */
+.saraban-notices {
+  list-style: none;
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem;
+  border: 1px solid var(--color-warning);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.saraban-notices li { margin: 0.25rem 0; }
+.saraban-notices li::before { color: var(--color-warning); margin-right: 0.4rem; }
+
+.saraban-start {
+  margin-bottom: 1rem;
+  padding: 1rem 1.25rem;
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+}
+.saraban-start h2 { margin: 0 0 0.5rem; font-size: 1.2rem; }
+.saraban-start p { margin: 0; }
+
+/* ----- การ์ดเลือกแบบ ----- */
+.saraban-choices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr));
+  gap: 1rem;
+  margin-bottom: 1.5rem;
+}
+.saraban-choices:empty { display: none; }
+.saraban-choice {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.75rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-decoration: none;
+  box-shadow: var(--card-shadow);
+  transition: box-shadow 0.15s, border-color 0.15s;
+}
+.saraban-choice::before { font-size: 1.6rem; color: var(--color-primary); }
+.saraban-choice:hover, .saraban-choice:focus-visible {
+  border-color: var(--color-primary);
+  box-shadow: var(--card-shadow-hover);
+}
+.saraban-choice strong { font-size: 1.1rem; }
+.saraban-choice-code, .saraban-choice-count { color: var(--color-text-muted); font-size: 0.9rem; }
+
+/* ----- หน้าร่างหนังสือ ----- */
+.saraban-actions { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.saraban-state { color: var(--color-text-muted); font-size: 0.9rem; }
+.saraban-state[data-tone="warning"] { color: var(--color-warning); }
+.saraban-state[data-tone="error"] { color: var(--color-error); }
+.saraban-state[data-tone="success"] { color: var(--color-success); }
+
+.saraban-conflict {
+  margin-bottom: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--color-error);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.saraban-conflict p { margin: 0 0 0.75rem; }
+.saraban-conflict div { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+
+.saraban-switch { display: none; gap: 0.5rem; margin-bottom: 1rem; }
+.saraban-switch [aria-pressed="true"] { background: var(--color-primary); color: var(--color-white); }
+
+.saraban-workspace {
+  display: grid;
+  grid-template-columns: minmax(20rem, 1fr) minmax(0, 1.15fr);
+  gap: 1.5rem;
+  align-items: start;
+}
+
+.saraban-group {
+  margin: 0 0 1rem;
+  padding: 0.75rem 1rem 0.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.saraban-group legend { padding: 0 0.4rem; font-weight: bold; }
+.saraban-field { margin-bottom: 0.85rem; }
+.saraban-field > label { display: block; margin-bottom: 0.25rem; font-weight: 500; }
+.saraban-field input[type="text"],
+.saraban-field input[type="date"],
+.saraban-field textarea { width: 100%; box-sizing: border-box; }
+.saraban-field textarea { resize: vertical; line-height: 1.6; }
+.saraban-hint { display: block; color: var(--color-text-muted); margin-top: 0.2rem; }
+.saraban-field-message { display: block; margin-top: 0.2rem; }
+.saraban-field.is-error input, .saraban-field.is-error textarea { border-color: var(--color-error); }
+.saraban-field.is-error .saraban-field-message { color: var(--color-error); }
+.saraban-field.is-warning .saraban-field-message { color: var(--color-warning); }
+.saraban-effective { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+.saraban-effective label { display: inline-flex; gap: 0.35rem; align-items: center; font-weight: normal; }
+.saraban-starters { display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center; margin-top: 0.35rem; font-size: 0.9rem; }
+.saraban-starters > span { color: var(--color-text-muted); }
+.saraban-starter {
+  padding: 0.1rem 0.6rem;
+  border: 1px solid var(--color-border);
+  border-radius: 1rem;
+  background: var(--color-background);
+  color: var(--color-text);
+  cursor: pointer;
+}
+.saraban-starter:hover { border-color: var(--color-primary); }
+
+/* ----- รายการตรวจเหนือตัวอย่าง ----- */
+.saraban-preview-pane { position: sticky; top: calc(var(--topbar-height, 78px) + 1rem); }
+.saraban-checks { list-style: none; margin: 0 0 0.75rem; padding: 0; }
+.saraban-checks li { margin-bottom: 0.25rem; }
+.saraban-checks button {
+  width: 100%;
+  padding: 0.35rem 0.75rem;
+  border: 0;
+  border-left: 4px solid;
+  border-radius: 0.25rem;
+  background: var(--color-surface);
+  color: var(--color-text);
+  text-align: left;
+  cursor: pointer;
+}
+.saraban-check-error button { border-color: var(--color-error); }
+.saraban-check-warning button { border-color: var(--color-warning); }
+.saraban-preview-note { color: var(--color-text-muted); font-size: 0.85rem; margin: 0.5rem 0 0; }
+
+/* ----- แผ่นตัวอย่าง A4 (หน่วยจริงเป็น มม./pt แล้วย่อด้วย transform) ----- */
+.saraban-preview { position: relative; overflow: hidden; }
+.saraban-sheet {
+  position: relative;
+  box-sizing: border-box;
+  transform-origin: 0 0;
+  background: #fff;
+  color: #000;
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.25);
+  font-family: "TH SarabunPSK", "TH Sarabun New", "Sarabun", "Laksaman", serif;
+  line-height: 1.72;
+}
+.saraban-p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  min-height: 1em;
+}
+.saraban-rule { border-bottom: 0.3mm solid #000; }
+.saraban-tab { display: inline-block; height: 1em; vertical-align: baseline; }
+.saraban-dots { border-bottom: 0.4mm dotted #000; }
+.saraban-hole { color: #9aa0a6; font-style: italic; }
+.saraban-garuda-img { position: absolute; object-fit: contain; }
+.saraban-garuda-missing {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0.4mm dashed #9aa0a6;
+  border-radius: 50%;
+  color: #9aa0a6;
+  font-size: 12pt;
+}
+.saraban-pagebreak {
+  position: absolute;
+  left: 0;
+  right: 0;
+  border-top: 0.5mm dashed #c5221f;
+  color: #c5221f;
+  font-size: 10pt;
+  text-align: right;
+  padding-right: 3mm;
+  line-height: 1.4;
+}
+
+/* ----- ตั้งค่า ----- */
+.saraban-panel {
+  margin-bottom: 1.5rem;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--color-border);
+  border-radius: 0.5rem;
+  background: var(--color-surface);
+}
+.saraban-panel h2 { margin-top: 0; font-size: 1.15rem; }
+.saraban-garuda { margin: 0.75rem 0; }
+.saraban-garuda img { max-height: 120px; }
+.saraban-garuda .saraban-garuda-missing { width: 100px; height: 110px; }
+.saraban-upload { display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; }
+.saraban-error { color: var(--color-error); }
+.saraban-status { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; }
+.saraban-status dt { font-weight: bold; }
+.saraban-status dd { margin: 0; }
+
+/* ----- จอแคบ: สลับระหว่างกรอกกับตัวอย่าง ----- */
+@media (max-width: 1099px) {
+  .saraban-switch { display: flex; }
+  .saraban-workspace { grid-template-columns: minmax(0, 1fr); }
+  .saraban-preview-pane { position: static; display: none; }
+  .saraban-editor.show-preview .saraban-preview-pane { display: block; }
+  .saraban-editor.show-preview .saraban-form { display: none; }
+  .saraban-actions { width: 100%; }
+}
+
+@media print {
+  .saraban-editor .saraban-form, .saraban-editor .saraban-switch, .saraban-editor .saraban-checks { display: none; }
+}

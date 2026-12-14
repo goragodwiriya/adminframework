@@ -1,0 +1,39 @@
+<!-- เอกสารของฉัน (/saraban) — เห็นเฉพาะเอกสารของตัวเอง (api/saraban/documents กรอง owner_id ฝั่งเซิร์ฟเวอร์) -->
+<div class="card-groups saraban" data-script="sarabanOverview">
+  <header>
+    <div>
+      <h1 class="icon-documents">เอกสารของฉัน</h1>
+      <p>ร่างหนังสือภายนอก หนังสือภายใน คำสั่ง และประกาศ ตามระเบียบงานสารบรรณ แล้วดาวน์โหลดเป็น Word หรือ PDF</p>
+    </div>
+    <div>
+      <a class="btn btn-primary icon-edit" href="/saraban-new">ร่างหนังสือใหม่</a>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <section class="saraban-start" data-ref="start" hidden>
+      <h2>เริ่มร่างหนังสือฉบับแรก</h2>
+      <p>เลือกแบบหนังสือด้านล่าง กรอกข้อมูลทางซ้าย แล้วดูหน้าตาหนังสือทางขวาได้ทันที บันทึกเป็นร่างได้เสมอแม้ยังกรอกไม่ครบ ส่วนการดาวน์โหลด Word หรือ PDF ต้องกรอกช่องที่จำเป็นให้ครบก่อน</p>
+    </section>
+    <div class="saraban-choices" data-ref="choices"></div>
+    <div class="tablebody">
+      <table class="table border fullwidth" data-table="saraban-documents" data-source="api/saraban/documents" data-default-sort="updated_at desc" data-page-size="25"
+             data-search-columns="title,doc_no" data-show-checkbox="true" data-action-url="api/saraban/documents/action" data-action-button="Process|btn-success"
+             data-actions='{"delete":"Delete"}' data-row-actions='{
+               "edit": {"title": "Edit", "className": "btn btn-success icon-edit"}
+             }'>
+        <thead>
+          <tr>
+            <th data-field="title" data-sort="title" data-template="<a href='/saraban-edit?id=${id}'>${title}</a>">เรื่อง</th>
+            <th data-field="doc_type" data-sort="doc_type" data-filter="true" data-type="select" data-show-all="true" data-all-value="" data-label="ชนิด"
+                data-template="${type_text}">ชนิด</th>
+            <th data-field="doc_no" data-sort="doc_no">เลขที่</th>
+            <th data-field="doc_date" data-sort="doc_date" class="center" data-cell-class="center" data-template="${doc_date_text}">ลงวันที่</th>
+            <th data-field="updated_at" data-sort="updated_at" class="center" data-cell-class="center" data-format="datetime">แก้ไขล่าสุด</th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </div>
+  </div>
+</div>

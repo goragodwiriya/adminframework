@@ -1,0 +1,30 @@
+<!-- ตั้งค่าสารบรรณ (/saraban-settings) — ผู้มีสิทธิ์ can_config -->
+<div class="card-groups saraban" data-script="sarabanSettings">
+  <header>
+    <div>
+      <h1 class="icon-config">ตั้งค่าสารบรรณ</h1>
+      <p>ตราครุฑที่ใช้ในหนังสือ และความพร้อมของการสร้าง PDF บนเซิร์ฟเวอร์</p>
+    </div>
+  </header>
+  <div class="content-body">
+    <section class="saraban-panel">
+      <h2>ตราครุฑ</h2>
+      <p>อัปโหลดภาพครุฑตามแบบที่ราชการกำหนด เป็น PNG พื้นโปร่งใส (หรือ JPG) สูงอย่างน้อย 350 พิกเซล ไม่เกิน 2 MB ระบบย่อขนาดในหนังสือให้เอง (สูง 3 ซม. ในหนังสือภายนอก คำสั่ง ประกาศ และ 1.5 ซม. ในบันทึกข้อความ)</p>
+      <div class="saraban-garuda" data-ref="garuda"></div>
+      <div class="saraban-upload">
+        <input type="file" accept="image/png,image/jpeg" data-ref="file" aria-label="เลือกไฟล์ภาพครุฑ">
+        <button type="button" class="btn btn-primary icon-upload" data-ref="upload">อัปโหลด</button>
+        <button type="button" class="btn btn-danger icon-delete" data-ref="remove" hidden>ลบตราครุฑ</button>
+      </div>
+      <p class="saraban-error" data-ref="error" hidden></p>
+    </section>
+    <section class="saraban-panel">
+      <h2>การสร้าง PDF</h2>
+      <dl class="saraban-status">
+        <dt>ตัวแปลง</dt><dd data-ref="converter">—</dd>
+        <dt>ฟอนต์ที่ใช้ใน PDF</dt><dd data-ref="font">—</dd>
+      </dl>
+      <ul class="saraban-notices" data-ref="messages" hidden></ul>
+    </section>
+  </div>
+</div>
