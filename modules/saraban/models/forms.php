@@ -20,8 +20,8 @@ namespace Saraban\Forms;
 class Model
 {
     /**
-     * คำขึ้นต้นกับคำลงท้ายที่ใช้คู่กัน (ภาคผนวก 2 สามกลุ่มเริ่มต้น)
-     * กลุ่มพิเศษ (ราชาศัพท์ ฯลฯ) อยู่ในเฟส 2
+     * คำลงท้ายตั้งต้นของคำขึ้นต้นแต่ละคำ (ใช้เติมให้อัตโนมัติในหน้าจอ)
+     * ตารางเต็มและการตรวจกับผู้รับอยู่ที่ Saraban\Salutations\Model
      *
      * @var array
      */
@@ -802,13 +802,21 @@ class Model
                 $warnings[] = ['field' => 'body_conclusion', 'message' => 'ยังไม่มีภาคสรุป เช่น "จึงเรียนมาเพื่อโปรดพิจารณา"'];
             }
         }
-        // คำขึ้นต้นกับคำลงท้ายต้องเป็นคู่เดียวกัน
-        if (isset($data['salutation']) && $data['salutation'] !== '') {
-            if (!isset(self::SALUTATIONS[$data['salutation']])) {
-                $warnings[] = ['field' => 'salutation', 'message' => 'คำขึ้นต้น "'.$data['salutation'].'" ไม่อยู่ในกลุ่มเริ่มต้น กรุณาตรวจคำลงท้ายกับภาคผนวก 2 เอง'];
-            } elseif (isset($data['closing']) && $data['closing'] !== '' && self::SALUTATIONS[$data['salutation']] !== $data['closing']) {
-                $warnings[] = ['field' => 'closing', 'message' => 'คำขึ้นต้น "'.$data['salutation'].'" ใช้คู่กับคำลงท้าย "'.self::SALUTATIONS[$data['salutation']].'"'];
+        // คำขึ้นต้น คำลงท้าย และผู้รับ ตามภาคผนวก 2
+        if (isset($fields['salutation'])) {
+            $warnings = array_merge($warnings, \Saraban\Salutations\Model::check(
+                isset($data['recipient']) ? $data['recipient'] : '',
+                isset($data['salutation']) ? $data['salutation'] : '',
+                isset($data['closing']) ? $data['closing'] : ''
+            ));
+        }
+        // สิ่งที่ส่งมาด้วยกับเนื้อหา
+        if (isset($fields['enclosures'])) {
+            $body = '';
+            foreach (['body_cause', 'body_purpose', 'body_conclusion', 'body'] as $name) {
+                $body .= isset($data[$name]) && is_string($data[$name]) ? $data[$name]."\n" : '';
             }
+            $warnings = array_merge($warnings, \Saraban\Salutations\Model::checkEnclosures($body, isset($data['enclosures']) ? $data['enclosures'] : ''));
         }
         // เลขคำสั่งเป็น ลำดับ/ปี พ.ศ. และปีต้องตรงกับวันสั่ง
         if ($type === 'order' && !empty($data['doc_no'])) {
