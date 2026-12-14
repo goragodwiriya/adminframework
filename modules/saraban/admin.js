@@ -498,6 +498,8 @@ window.sarabanEditor = function (element) {
     revision: 0,
     form: null,
     salutations: {},
+    closings: [],
+    salutationGroups: [],
     garuda: null,
     converterReady: false,
     data: {},
@@ -607,7 +609,7 @@ window.sarabanEditor = function (element) {
       if (def.kind === 'salutation' || def.kind === 'closing') {
         const list = document.createElement('datalist');
         list.id = fieldId(def.name) + '-list';
-        const options = def.kind === 'salutation' ? Object.keys(state.salutations) : Object.values(state.salutations);
+        const options = def.kind === 'salutation' ? Object.keys(state.salutations) : (state.closings.length ? state.closings : Object.values(state.salutations));
         options.forEach((text) => {
           const option = document.createElement('option');
           option.value = text;
@@ -636,6 +638,24 @@ window.sarabanEditor = function (element) {
       changed();
     });
     wrap.appendChild(input);
+
+    // ตารางภาคผนวก 2 ย่อ ใต้ช่องคำขึ้นต้น
+    if (def.kind === 'salutation' && state.salutationGroups.length) {
+      const help = sarabanEl('details', 'saraban-salutation-help');
+      help.appendChild(sarabanEl('summary', '', 'คำขึ้นต้น สรรพนาม คำลงท้าย ตามฐานะผู้รับ'));
+      const table = sarabanEl('table', 'saraban-salutation-table');
+      const head = sarabanEl('tr');
+      ['ผู้รับ', 'คำขึ้นต้น', 'สรรพนาม', 'คำลงท้าย'].forEach((text) => head.appendChild(sarabanEl('th', '', text)));
+      table.appendChild(head);
+      state.salutationGroups.forEach((group) => {
+        const row = sarabanEl('tr');
+        [group.label, group.salutation, group.pronoun, group.closing].forEach((text) => row.appendChild(sarabanEl('td', '', text)));
+        table.appendChild(row);
+      });
+      help.appendChild(table);
+      help.appendChild(sarabanEl('p', 'saraban-hint', 'พระบรมวงศานุวงศ์และสมเด็จพระสังฆราชใช้ราชาศัพท์ ระบบยังไม่ตรวจกลุ่มนี้ กรุณาตรวจกับภาคผนวก 2 เอง'));
+      wrap.appendChild(help);
+    }
 
     if (def.starters && def.starters.length) {
       const starters = sarabanEl('div', 'saraban-starters');
@@ -993,6 +1013,8 @@ window.sarabanEditor = function (element) {
     state.data = doc.data;
     state.form = result.data.form;
     state.salutations = result.data.salutations || {};
+    state.closings = result.data.closings || [];
+    state.salutationGroups = result.data.salutationGroups || [];
     state.garuda = result.data.garuda;
     state.converterReady = result.data.converter.ready;
     refs.title.textContent = (doc.id ? 'แก้ไข' : 'ร่าง') + state.form.label;

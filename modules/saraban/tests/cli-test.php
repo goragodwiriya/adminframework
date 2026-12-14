@@ -42,6 +42,7 @@ use Saraban\Forms\Model as Forms;
 use Saraban\Layout\Model as Layout;
 use Saraban\Org\Model as Org;
 use Saraban\Pdf\Model as Pdf;
+use Saraban\Salutations\Model as Salutations;
 use Saraban\Templates\Model as Templates;
 
 // ---------------------------------------------------------------- helpers
@@ -141,7 +142,7 @@ function samples()
             'subject' => 'ขอเชิญประชุมคณะทำงาน', 'salutation' => 'เรียน', 'recipient' => 'ผู้ว่าราชการจังหวัดเชียงใหม่',
             'references' => "หนังสือ ที่ นร 0105/100\nหนังสือ ที่ นร 0105/101", 'enclosures' => 'กำหนดการประชุม',
             'body_cause' => 'ด้วยสำนักงานมีความประสงค์จะจัดการประชุมเพื่อทดสอบระบบสารบรรณ',
-            'body_purpose' => 'ในการนี้ จึงขอเชิญท่านเข้าร่วมประชุม', 'body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณา',
+            'body_purpose' => 'ในการนี้ จึงขอเชิญท่านเข้าร่วมประชุม รายละเอียดปรากฏตามสิ่งที่ส่งมาด้วย', 'body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณา',
             'closing' => 'ขอแสดงความนับถือ', 'signer_name' => 'นายสมชาย ใจดี',
             'signer_position' => "ผู้อำนวยการกองกลาง\nปฏิบัติราชการแทน", 'owner_unit' => 'กองกลาง',
             'phone' => '0 2123 4567', 'email' => 'saraban@example.go.th'
@@ -535,6 +536,58 @@ sort($expected);
 check('ล้างก่อนแชร์: ชื่อ วันที่ เลขที่หนังสือ (รวมเลข ว และเลขไทย) โทรศัพท์ อีเมล เลขประจำตัว', $kinds === $expected, json_encode($found, JSON_UNESCAPED_UNICODE));
 check('ล้างแล้วไม่เหลือข้อมูลเดิม และข้อความทั่วไปไม่ถูกแตะ', strpos($clean['body_cause'], '0201') === false && strpos($clean['body_cause'], '5678') === false && strpos($clean['subject'], 'สมใจ') === false && $clean['body_conclusion'] === 'จึงเรียนมาเพื่อโปรดพิจารณา', json_encode($clean, JSON_UNESCAPED_UNICODE));
 check('ข้อความที่ไม่มีข้อมูลเฉพาะราย ล้างแล้วไม่เปลี่ยน', Templates::scrub(['body' => 'ให้คณะกรรมการมีหน้าที่ตรวจรับพัสดุ ตามระเบียบกระทรวงการคลัง พ.ศ. 2560'])[1] === []);
+
+// ---------------------------------------------------------------- 6.2 ภาคผนวก 2
+
+section('6.2) คำขึ้นต้น สรรพนาม คำลงท้าย (ภาคผนวก 2)');
+$groupCases = [
+    'นายกรัฐมนตรี' => 'high',
+    'ท่านประธานรัฐสภา' => 'high',
+    'ประธานศาลปกครองสูงสุด' => 'high',
+    'นายกรัฐมนตรี (ผ่านเลขาธิการคณะรัฐมนตรี)' => 'high',
+    'รองนายกรัฐมนตรี' => 'general',
+    'รองประธานสภาผู้แทนราษฎร คนที่หนึ่ง' => 'general',
+    'ผู้ว่าราชการจังหวัดเชียงใหม่' => 'general',
+    'พระครูสุนทรธรรมกิจ เจ้าอาวาสวัดป่า' => 'monk',
+    'เจ้าอาวาสวัดสุทัศนเทพวราราม' => 'monk',
+    'สมเด็จพระพุทธโฆษาจารย์' => 'senior_monk',
+    'พระราชาคณะชั้นธรรม' => 'senior_monk',
+    'สมเด็จพระสังฆราช' => 'royal',
+    'สมเด็จพระเจ้าลูกเธอ เจ้าฟ้าพัชรกิติยาภา' => 'royal',
+    '' => null
+];
+$wrongGroups = [];
+foreach ($groupCases as $text => $expect) {
+    if (Salutations::group($text) !== $expect) {
+        $wrongGroups[] = $text.' → '.var_export(Salutations::group($text), true);
+    }
+}
+check('จัดกลุ่มผู้รับ: ตำแหน่งกราบเรียนตรงทั้งคำ ตำแหน่งรองไม่เข้า พระภิกษุ พระราชาคณะ ราชาศัพท์', empty($wrongGroups), implode(', ', $wrongGroups));
+$fields = function (array $warnings) {
+    return array_column($warnings, 'field');
+};
+check('ตรวจ: ทุกกลุ่มใช้คู่ที่แนะนำแล้วไม่มีคำเตือน', Salutations::check('นายกรัฐมนตรี', 'กราบเรียน', 'ขอแสดงความนับถืออย่างยิ่ง') === []
+    && Salutations::check('ผู้ว่าราชการจังหวัดเชียงใหม่', 'เรียน', 'ขอแสดงความนับถือ') === []
+    && Salutations::check('พระครูสุนทรธรรมกิจ', 'นมัสการ', 'ขอนมัสการด้วยความเคารพ') === []
+    && Salutations::check('สมเด็จพระพุทธโฆษาจารย์', 'นมัสการ', 'ขอนมัสการด้วยความเคารพอย่างยิ่ง') === []);
+check('ตรวจ: นายกรัฐมนตรีใช้ "เรียน" เป็นคำเตือนที่ชี้ช่องคำขึ้นต้น', $fields(Salutations::check('นายกรัฐมนตรี', 'เรียน', 'ขอแสดงความนับถือ')) === ['salutation']);
+check('ตรวจ: "กราบเรียน" กับรองนายกรัฐมนตรีเป็นคำเตือน', $fields(Salutations::check('รองนายกรัฐมนตรี', 'กราบเรียน', 'ขอแสดงความนับถืออย่างยิ่ง')) === ['salutation']);
+check('ตรวจ: พระภิกษุใช้ "เรียน" เป็นคำเตือน', $fields(Salutations::check('เจ้าอาวาสวัดป่า', 'เรียน', 'ขอแสดงความนับถือ')) === ['salutation']);
+check('ตรวจ: "นมัสการ" กับฆราวาสเป็นคำเตือน', $fields(Salutations::check('ผู้อำนวยการกองกลาง', 'นมัสการ', 'ขอนมัสการด้วยความเคารพ')) === ['salutation']);
+check('ตรวจ: พระราชาคณะต้องลงท้าย "อย่างยิ่ง"', $fields(Salutations::check('สมเด็จพระพุทธโฆษาจารย์', 'นมัสการ', 'ขอนมัสการด้วยความเคารพ')) === ['closing']);
+check('ตรวจ: คำลงท้ายไม่เข้าคู่กับคำขึ้นต้นชี้ช่องคำลงท้าย', $fields(Salutations::check('ผู้อำนวยการ', 'เรียน', 'ขอแสดงความนับถืออย่างยิ่ง')) === ['closing']);
+check('ตรวจ: ผู้รับที่ต้องใช้ราชาศัพท์เตือนให้ตรวจเอง', $fields(Salutations::check('สมเด็จพระสังฆราช', 'นมัสการ', 'ขอนมัสการด้วยความเคารพ')) === ['recipient']);
+check('ตรวจ: คำขึ้นต้นนอกตารางเตือนครั้งเดียว', count(Salutations::check('ผู้อำนวยการ', 'ถึง', 'ขอแสดงความนับถือ')) === 1);
+check('แนะนำคู่คำ: นายกรัฐมนตรีได้กราบเรียน ราชาศัพท์ไม่แนะนำ', Salutations::suggest('นายกรัฐมนตรี')['closing'] === 'ขอแสดงความนับถืออย่างยิ่ง' && Salutations::suggest('สมเด็จพระสังฆราช') === null);
+check('สิ่งที่ส่งมาด้วย: เนื้อหาอ้างถึงแต่ช่องว่างเป็นคำเตือนที่ช่องสิ่งที่ส่งมาด้วย', $fields(Salutations::checkEnclosures('รายละเอียดปรากฏตามสิ่งที่ส่งมาด้วย', '')) === ['enclosures']);
+check('สิ่งที่ส่งมาด้วย: มีรายการแต่เนื้อหาไม่อ้างถึงเป็นคำเตือน', $fields(Salutations::checkEnclosures('ขอเชิญประชุม', 'กำหนดการ')) === ['body_purpose']);
+check('สิ่งที่ส่งมาด้วย: อ้างถึงและมีรายการไม่มีคำเตือน', Salutations::checkEnclosures('ตามที่แนบมาพร้อมนี้', 'โครงการ') === []);
+$check = Forms::validate('external', Forms::sanitize('external', ['recipient' => 'นายกรัฐมนตรี'] + $ext));
+check('หนังสือภายนอก: ส่งถึงนายกรัฐมนตรีด้วย "เรียน" มีคำเตือนแต่ยังส่งออกได้', empty($check['errors']) && in_array('salutation', array_column($check['warnings'], 'field'), true));
+$check = Forms::validate('external', Forms::sanitize('external', $ext));
+check('หนังสือภายนอก: ตัวอย่างที่ถูกต้องไม่มีคำเตือน', $check['warnings'] === [], json_encode($check['warnings'], JSON_UNESCAPED_UNICODE));
+$check = Forms::validate('memo', Forms::sanitize('memo', ['recipient' => 'นายกรัฐมนตรี'] + samples()['memo']));
+check('บันทึก: ตรวจคู่คำกับผู้รับเหมือนหนังสือภายนอก', in_array('salutation', array_column($check['warnings'], 'field'), true));
 
 // ---------------------------------------------------------------- 7. ผ่าน API กับฐานข้อมูล
 

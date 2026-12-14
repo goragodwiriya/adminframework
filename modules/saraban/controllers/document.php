@@ -98,6 +98,8 @@ class Controller extends ApiController
                 'document' => $document,
                 'form' => Forms::get($type),
                 'salutations' => Forms::SALUTATIONS,
+                'closings' => \Saraban\Salutations\Model::closings(),
+                'salutationGroups' => array_values(\Saraban\Salutations\Model::GROUPS),
                 'garuda' => self::garuda(),
                 'converter' => \Saraban\Pdf\Model::status()
             ]));
