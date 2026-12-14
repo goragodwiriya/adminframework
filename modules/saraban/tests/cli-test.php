@@ -40,6 +40,7 @@ Kotchasan::createWebApplication('Gcms\Config');
 use Saraban\Docx\Model as Docx;
 use Saraban\Forms\Model as Forms;
 use Saraban\Layout\Model as Layout;
+use Saraban\Org\Model as Org;
 use Saraban\Pdf\Model as Pdf;
 
 // ---------------------------------------------------------------- helpers
@@ -469,6 +470,16 @@ if ($canPdf && $hasPoppler) {
         }
     }
     check('อย่างน้อยหนึ่งกรณีขึ้นหน้าใหม่ก่อนลงนาม', $split > 0);
+    // เลขไทย: ตัวเลขในเนื้อหาและเลขหน้าเป็นเลขไทย
+    $data = samples()['external'];
+    $data['body_cause'] = str_repeat($sentence, 17);
+    $data['digits'] = 'thai';
+    $docx = render('external', $data, $garuda);
+    $file = save('long-thai.pdf', Pdf::convert($docx));
+    // LibreOffice วาดเลขหน้าเป็นเลขไทยด้วยการแทนรูปตัวเลข ข้อความที่ดึงจาก PDF จึงยังเป็น "2" (ตรวจด้วยตาแล้วว่าพิมพ์ "- ๒ -")
+    $all = preg_replace('/-[0-9]+-/', '', squash(pdfText($file)));
+    check('เลขไทย: ไฟล์ Word ตั้งรูปเลขหน้าเป็นเลขไทย', strpos(zipParts($docx)['word/document.xml'], 'w:fmt="thaiNumbers"') !== false);
+    check('เลขไทย: เลขที่ วันที่ และโทรศัพท์เป็นเลขไทย', strpos($all, squash('นร ๐๑๐๕/๑๒๓')) !== false && strpos($all, '๑๔ธันวาคม๒๕๖๙') !== false && strpos($all, '๐๒๑๒๓๔๕๖๗') !== false && preg_match('/[0-9]/', str_replace('saraban@example.go.th', '', $all)) === 0);
 } else {
     skip('หนังสือยาว', 'ต้องมี LibreOffice และ poppler-utils');
 }
@@ -634,6 +645,80 @@ if (!$useDb) {
         $r = $call($list, 'action', 'POST', $owner, [], ['action' => 'delete', 'ids' => [$docId, $draftId]]);
         $left = $db->count('saraban_document', [['owner_id', $users['owner']]]);
         check('เจ้าของลบเอกสารของตัวเองได้', $r['code'] === 200 && (int) $left === 0, 'เหลือ '.$left);
+
+        // ---------------------------------------------------------------- 8. ข้อมูลหน่วยงาน
+        section('8) ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ');
+        $org = 'Saraban\Org\Controller';
+        $orgFile = Org::file();
+        $orgBackup = is_file($orgFile) ? file_get_contents($orgFile) : null;
+        $admin = $makeUser('config', 'can_config,can_use_saraban');
+        $fresh = $makeUser('fresh', 'can_use_saraban');
+        try {
+            $r = $call($org, 'index', 'GET', $owner, []);
+            check('ผู้ใช้สารบรรณอ่านรายชื่อของหน่วยงานได้', $r['code'] === 200 && isset($r['json']['data']['profile']) && $r['json']['data']['canEdit'] === false);
+            $r = $call($org, 'index', 'GET', $none, []);
+            check('ผู้ไม่มีสิทธิ์อ่านรายชื่อไม่ได้ (403)', $r['code'] === 403);
+            $r = $call($org, 'profile', 'POST', $owner, [], ['profile' => ['agency' => 'แอบแก้']]);
+            check('ผู้ใช้ทั่วไปแก้ข้อมูลหน่วยงานไม่ได้ (403)', $r['code'] === 403);
+            $r = $call($org, 'entry', 'POST', $owner, [], ['kind' => 'signer', 'name' => 'แอบเพิ่ม', 'position' => 'x']);
+            check('ผู้ใช้ทั่วไปเพิ่มผู้ลงนามไม่ได้ (403)', $r['code'] === 403);
+
+            $r = $call($org, 'entry', 'POST', $admin, [], ['kind' => 'signer', 'name' => '(นายเอก ทดสอบ)', 'position' => 'รองผู้อำนวยการสำนักงานทดสอบ', 'acting' => 'ปฏิบัติราชการแทน', 'acting_for' => 'ผู้อำนวยการสำนักงานทดสอบ']);
+            $signerId = isset($r['json']['data']['id']) ? (int) $r['json']['data']['id'] : 0;
+            $signer = $signerId ? Org::find($signerId) : null;
+            check('เพิ่มผู้ลงนาม: ตัดวงเล็บ และเรียงคำปฏิบัติราชการแทนใต้ตำแหน่ง', $signer && $signer['name'] === 'นายเอก ทดสอบ' && $signer['lines'] === "รองผู้อำนวยการสำนักงานทดสอบ\nปฏิบัติราชการแทน\nผู้อำนวยการสำนักงานทดสอบ", $signer ? json_encode($signer['lines'], JSON_UNESCAPED_UNICODE) : $r['body']);
+            check('รักษาราชการแทน: พิมพ์ต่อกับตำแหน่งที่แทนในบรรทัดเดียว', Org::signerPosition(['position' => 'รองผู้อำนวยการ', 'acting' => 'รักษาราชการแทน', 'acting_for' => 'ผู้อำนวยการ']) === "รองผู้อำนวยการ\nรักษาราชการแทน ผู้อำนวยการ");
+            $r = $call($org, 'entry', 'POST', $admin, [], ['kind' => 'signer', 'name' => 'นายบี', 'position' => 'รอง', 'acting' => 'รักษาราชการแทน']);
+            check('รักษาราชการแทนแต่ไม่บอกตำแหน่งที่แทน เป็นข้อผิดพลาด', $r['code'] === 400);
+            $r = $call($org, 'entry', 'POST', $admin, [], ['kind' => 'recipient', 'name' => 'ผู้ว่าราชการจังหวัดเชียงใหม่', 'salutation' => '']);
+            $recipientId = isset($r['json']['data']['id']) ? (int) $r['json']['data']['id'] : 0;
+            $recipient = $recipientId ? Org::find($recipientId) : null;
+            check('เพิ่มผู้รับ: คำขึ้นต้นว่างใช้ "เรียน"', $recipient && $recipient['salutation'] === 'เรียน');
+
+            $r = $call($org, 'profile', 'POST', $admin, [], ['profile' => ['agency' => 'สำนักงานทดสอบ', 'address' => "ถนนพิษณุโลก\r\nกรุงเทพมหานคร 10300", 'code' => 'ที่ นร 0105/', 'unit' => 'กองกลาง', 'phone' => '0 2123 4567', 'fax' => '', 'email' => 'saraban@example.go.th', 'digits' => 'thai', 'signer_id' => $signerId]]);
+            $profile = Org::profile();
+            check('บันทึกข้อมูลหน่วยงาน: ตัด "ที่" และ "/" ท้ายรหัส', $r['code'] === 200 && $profile['code'] === 'นร 0105' && $profile['address'] === "ถนนพิษณุโลก\nกรุงเทพมหานคร 10300", json_encode($profile, JSON_UNESCAPED_UNICODE));
+            $r = $call($org, 'profile', 'POST', $admin, [], ['profile' => ['signer_id' => 999999]]);
+            check('ผู้ลงนามประจำที่ไม่มีอยู่ถูกปฏิเสธ', $r['code'] === 400);
+
+            $r = $call($doc, 'index', 'GET', $fresh, ['type' => 'external']);
+            $new = $r['json']['data']['document']['data'];
+            check('ฉบับใหม่ของผู้ใช้ที่ยังไม่มีเอกสาร ใช้ค่าหน่วยงาน', $new['doc_no'] === 'นร 0105/' && $new['agency'] === 'สำนักงานทดสอบ' && $new['owner_unit'] === 'กองกลาง' && $new['digits'] === 'thai', json_encode(array_intersect_key($new, array_flip(['doc_no', 'agency', 'owner_unit', 'digits'])), JSON_UNESCAPED_UNICODE));
+            check('ฉบับใหม่ใช้ผู้ลงนามประจำ', $new['signer_name'] === 'นายเอก ทดสอบ' && strpos($new['signer_position'], 'ปฏิบัติราชการแทน') !== false);
+            $r = $call($doc, 'index', 'GET', $fresh, ['type' => 'internal']);
+            check('บันทึกข้อความใช้ส่วนราชการเจ้าของเรื่อง (กอง) เป็นช่องส่วนราชการ', $r['json']['data']['document']['data']['agency'] === 'กองกลาง');
+            $r = $call($doc, 'index', 'GET', $fresh, ['type' => 'minutes']);
+            check('รายงานการประชุมไม่เติมผู้ลงนามประจำ (ผู้จดรายงานเป็นคนละคน)', $r['json']['data']['document']['data']['signer_name'] === '');
+
+            // เก็บสำเนาค่าขณะออกเอกสาร: แก้ตำแหน่งทีหลัง ฉบับเดิมไม่เปลี่ยน
+            $data = array_merge(samples()['external'], ['signer_name' => $new['signer_name'], 'signer_position' => $new['signer_position'], 'digits' => 'thai']);
+            $r = $call($doc, 'save', 'POST', $fresh, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => $data]);
+            $freshDoc = isset($r['json']['data']['id']) ? (int) $r['json']['data']['id'] : 0;
+            $call($org, 'entry', 'POST', $admin, [], ['id' => $signerId, 'kind' => 'signer', 'name' => 'นายเอก ทดสอบ', 'position' => 'ผู้อำนวยการสำนักงานทดสอบ', 'acting' => '']);
+            $call($org, 'profile', 'POST', $admin, [], ['profile' => ['digits' => 'arabic']]);
+            $r = $call($doc, 'index', 'GET', $fresh, ['id' => $freshDoc]);
+            $kept = $r['json']['data']['document']['data'];
+            check('เปลี่ยนตำแหน่งและรูปตัวเลขแล้ว ฉบับเดิมไม่เปลี่ยน', $freshDoc > 0 && strpos($kept['signer_position'], 'ปฏิบัติราชการแทน') !== false && $kept['digits'] === 'thai');
+            $r = $call($export, 'docx', 'GET', $fresh, ['id' => $freshDoc]);
+            $parts = zipParts($r['body']);
+            check('ส่งออกฉบับเดิมยังเป็นเลขไทยและตำแหน่งเดิม', isset($parts['word/document.xml']) && strpos($parts['word/document.xml'], 'นร ๐๑๐๕/๑๒๓') !== false && strpos($parts['word/document.xml'], 'ปฏิบัติราชการแทน') !== false);
+
+            $r = $call($org, 'remove', 'POST', $admin, [], ['id' => $signerId]);
+            check('ลบผู้ลงนามประจำแล้ว ค่าผู้ลงนามประจำถูกล้าง', $r['code'] === 200 && Org::profile()['signer_id'] === 0 && Org::find($signerId) === null);
+            $r = $call($org, 'remove', 'POST', $owner, [], ['id' => $recipientId]);
+            check('ผู้ใช้ทั่วไปลบรายชื่อไม่ได้ (403)', $r['code'] === 403 && Org::find($recipientId) !== null);
+        } finally {
+            if ($orgBackup === null) {
+                @unlink($orgFile);
+            } else {
+                file_put_contents($orgFile, $orgBackup);
+            }
+            foreach (['signerId', 'recipientId'] as $var) {
+                if (!empty($$var)) {
+                    $db->delete('saraban_directory', [['id', $$var]]);
+                }
+            }
+        }
     } catch (\Throwable $e) {
         check('ทดสอบ API จบได้โดยไม่มีข้อผิดพลาด', false, get_class($e).': '.$e->getMessage().' @ '.$e->getFile().':'.$e->getLine());
     } finally {

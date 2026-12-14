@@ -101,6 +101,7 @@ class Model
             .'<w:headerReference w:type="first" r:id="rIdHeaderFirst"/>'
             .'<w:pgSz w:w="'.self::tw($page['width']).'" w:h="'.self::tw($page['height']).'"/>'
             .'<w:pgMar w:top="'.self::tw($m['top']).'" w:right="'.self::tw($m['right']).'" w:bottom="'.self::tw($m['bottom']).'" w:left="'.self::tw($m['left']).'" w:header="'.self::tw($page['header']).'" w:footer="'.self::tw(10).'" w:gutter="0"/>'
+            .(isset($page['pageNumber']['digits']) && $page['pageNumber']['digits'] === 'thai' ? '<w:pgNumType w:fmt="thaiNumbers"/>' : '')
             .'<w:cols w:space="720"/>'
             .($page['pageNumber']['firstPage'] ? '' : '<w:titlePg/>')
             .'</w:sectPr>';
@@ -298,6 +299,7 @@ class Model
     private static function pageNumberHeader($page)
     {
         $n = $page['pageNumber'];
+        $thai = isset($n['digits']) && $n['digits'] === 'thai';
 
         return '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             .'<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
@@ -306,7 +308,7 @@ class Model
             .'<w:r><w:fldChar w:fldCharType="begin"/></w:r>'
             .'<w:r><w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>'
             .'<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
-            .'<w:r><w:t>2</w:t></w:r>'
+            .'<w:r><w:t>'.($thai ? '๒' : '2').'</w:t></w:r>'
             .'<w:r><w:fldChar w:fldCharType="end"/></w:r>'
             .'<w:r><w:t xml:space="preserve">'.self::esc($n['suffix']).'</w:t></w:r>'
             .'</w:p></w:hdr>';

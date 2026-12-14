@@ -111,8 +111,20 @@ class Model
                 $blocks = [];
         }
 
+        $page = self::page();
+        if ($data['digits'] === 'thai') {
+            $page['pageNumber']['digits'] = 'thai';
+            foreach ($blocks as $b => $block) {
+                foreach ($block['runs'] as $r => $run) {
+                    if (isset($run['text']) && empty($run['placeholder'])) {
+                        $blocks[$b]['runs'][$r]['text'] = Forms::thaiDigits($run['text']);
+                    }
+                }
+            }
+        }
+
         return [
-            'page' => self::page(),
+            'page' => $page,
             'blocks' => $blocks
         ];
     }
@@ -134,7 +146,7 @@ class Model
             'header' => 10,
             'font' => 'TH SarabunPSK',
             'size' => self::SIZE,
-            'pageNumber' => ['prefix' => '- ', 'suffix' => ' -', 'firstPage' => false]
+            'pageNumber' => ['prefix' => '- ', 'suffix' => ' -', 'firstPage' => false, 'digits' => 'arabic']
         ];
     }
 

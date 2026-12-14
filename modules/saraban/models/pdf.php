@@ -97,6 +97,9 @@ class Model
         try {
             $source = $dir.'/document.docx';
             file_put_contents($source, $docx);
+            if (self::wantsThaiDigits($source)) {
+                self::thaiNumeralsProfile($dir.'/profile');
+            }
             $env = [
                 'HOME' => $dir,
                 'PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin',
@@ -133,6 +136,43 @@ class Model
         } finally {
             self::removeTree($dir);
         }
+    }
+
+    /**
+     * ไฟล์ Word ที่เลือกเลขไทย (ตั้งรูปเลขหน้าเป็น thaiNumbers)
+     *
+     * @param string $file
+     *
+     * @return bool
+     */
+    private static function wantsThaiDigits($file)
+    {
+        $zip = new \ZipArchive();
+        if ($zip->open($file) !== true) {
+            return false;
+        }
+        $xml = (string) $zip->getFromName('word/document.xml');
+        $zip->close();
+
+        return strpos($xml, 'w:fmt="thaiNumbers"') !== false;
+    }
+
+    /**
+     * LibreOffice ยังไม่แปลงรูปเลขหน้า thaiNumbers ของ Word จึงตั้งโปรไฟล์ชั่วคราวให้แสดงตัวเลข
+     * ในข้อความภาษาไทยเป็นเลขไทย (ตัวเลขในเนื้อหาเป็นเลขไทยอยู่แล้ว ส่วนที่เปลี่ยนจริงคือเลขหน้า)
+     *
+     * @param string $profile
+     */
+    private static function thaiNumeralsProfile($profile)
+    {
+        if (!is_dir($profile.'/user') && !@mkdir($profile.'/user', 0700, true)) {
+            return;
+        }
+        file_put_contents($profile.'/user/registrymodifications.xcu', '<?xml version="1.0" encoding="UTF-8"?>'
+            .'<oor:items xmlns:oor="http://openoffice.org/2001/registry" xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">'
+            .'<item oor:path="/org.openoffice.Office.Common/I18N/CTL"><prop oor:name="CTLTextNumerals" oor:op="fuse"><value>1</value></prop></item>'
+            .'<item oor:path="/org.openoffice.Office.Common/I18N/CTL"><prop oor:name="CTLFont" oor:op="fuse"><value>true</value></prop></item>'
+            .'</oor:items>');
     }
 
     /**

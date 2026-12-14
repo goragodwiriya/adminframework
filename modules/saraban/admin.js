@@ -517,6 +517,63 @@ window.sarabanEditor = function (element) {
     return wrap;
   };
 
+  /* ----- เลือกจากรายชื่อของหน่วยงาน ----- */
+
+  const attachDirectory = () => {
+    sarabanGet('api/saraban/org').then((result) => {
+      if (!result.ok || !result.data) return;
+      const org = result.data;
+      // ผู้ลงนาม (รายงานการประชุมลงชื่อผู้จดรายงาน จึงไม่ใช้รายชื่อนี้)
+      if (fields.signer_name && fields.signer_name.input && state.type !== 'minutes' && org.signers.length) {
+        const wrap = sarabanEl('div', 'saraban-field saraban-picker');
+        const label = sarabanEl('label', '', 'เลือกจากรายชื่อผู้ลงนาม');
+        const select = document.createElement('select');
+        label.htmlFor = select.id = fieldId('signer-picker');
+        const blank = document.createElement('option');
+        blank.value = '';
+        blank.textContent = '— เลือกเพื่อเติมชื่อและตำแหน่ง —';
+        select.appendChild(blank);
+        org.signers.forEach((item) => {
+          const option = document.createElement('option');
+          option.value = String(item.id);
+          option.textContent = item.name + ' — ' + item.lines.split('\n').join(' ');
+          select.appendChild(option);
+        });
+        select.addEventListener('change', () => {
+          const item = org.signers.find((entry) => String(entry.id) === select.value);
+          if (!item) return;
+          fields.signer_name.input.value = state.data.signer_name = item.name;
+          if (fields.signer_position && fields.signer_position.input) {
+            fields.signer_position.input.value = state.data.signer_position = item.lines;
+          }
+          changed();
+        });
+        wrap.append(label, select);
+        fields.signer_name.wrap.before(wrap);
+      }
+      // สมุดผู้รับ: เลือกชื่อแล้วใส่คำขึ้นต้นให้
+      if (fields.recipient && fields.recipient.input && org.recipients.length) {
+        const list = document.createElement('datalist');
+        list.id = fieldId('recipient') + '-list';
+        org.recipients.forEach((item) => {
+          const option = document.createElement('option');
+          option.value = item.name;
+          list.appendChild(option);
+        });
+        fields.recipient.wrap.appendChild(list);
+        fields.recipient.input.setAttribute('list', list.id);
+        fields.recipient.input.addEventListener('input', () => {
+          const item = org.recipients.find((entry) => entry.name === fields.recipient.input.value);
+          const salutation = fields.salutation && fields.salutation.input;
+          if (item && salutation && salutation.value !== item.salutation) {
+            salutation.value = item.salutation;
+            salutation.dispatchEvent(new Event('input'));
+          }
+        });
+      }
+    });
+  };
+
   const buildForm = () => {
     const groups = state.form.fields.map((group) => {
       const fieldset = sarabanEl('fieldset', 'saraban-group');
@@ -719,6 +776,7 @@ window.sarabanEditor = function (element) {
     sarabanNotices(refs.notices, notices);
     refs.pdf.title = state.converterReady ? '' : 'ตัวแปลง PDF ยังไม่พร้อม';
     buildForm();
+    attachDirectory();
     setBusy(false);
     setState(doc.id ? 'บันทึกล่าสุด ' + doc.updated_at : 'ยังไม่ได้บันทึก', doc.id ? 'success' : '');
     requestPreview();
@@ -787,5 +845,185 @@ window.sarabanSettings = function (element) {
   refs.remove.addEventListener('click', async () => {
     if (!window.confirm('ลบตราครุฑ? หนังสือที่ส่งออกหลังจากนี้จะไม่มีครุฑจนกว่าจะอัปโหลดใหม่')) return;
     handle(await sarabanPost('api/saraban/settings/remove', {}), 'ลบตราครุฑแล้ว');
+  });
+
+  /* ----- ข้อมูลหน่วยงาน ผู้ลงนาม สมุดผู้รับ ----- */
+
+  const org = {inputs: {}, state: null};
+  const PROFILE_FIELDS = [
+    {name: 'agency', label: 'ชื่อส่วนราชการ', placeholder: 'เช่น สำนักงานปลัดกระทรวงทดสอบ'},
+    {name: 'address', label: 'ที่ตั้ง', kind: 'textarea', hint: 'หนึ่งบรรทัดต่อหนึ่งบรรทัดในหนังสือ'},
+    {name: 'code', label: 'รหัสหนังสือ', placeholder: 'เช่น นร 0105', hint: 'ฉบับใหม่ขึ้นต้นช่อง "ที่" ด้วย รหัส/ ให้'},
+    {name: 'unit', label: 'ส่วนราชการเจ้าของเรื่อง (กอง ฝ่าย)', placeholder: 'เช่น กองกลาง'},
+    {name: 'phone', label: 'โทร.'},
+    {name: 'fax', label: 'โทรสาร'},
+    {name: 'email', label: 'ไปรษณีย์อิเล็กทรอนิกส์'},
+    {name: 'digits', label: 'ตัวเลขในหนังสือ (ค่าเริ่มต้น)', kind: 'select', options: [['arabic', 'เลขอารบิก (1 2 3)'], ['thai', 'เลขไทย (๑ ๒ ๓)']]},
+    {name: 'signer_id', label: 'ผู้ลงนามประจำ', kind: 'select', hint: 'เติมให้ในฉบับใหม่ เปลี่ยนในแต่ละฉบับได้'}
+  ];
+
+  const orgField = (def, value, onChange) => {
+    const wrap = sarabanEl('div', 'saraban-field');
+    const id = 'saraban-org-' + def.name;
+    const label = sarabanEl('label', '', def.label);
+    label.htmlFor = id;
+    wrap.appendChild(label);
+    let input;
+    if (def.kind === 'textarea') {
+      input = document.createElement('textarea');
+      input.rows = def.rows || 2;
+    } else if (def.kind === 'select') {
+      input = document.createElement('select');
+      (def.options || []).forEach(([optionValue, text]) => {
+        const option = document.createElement('option');
+        option.value = optionValue;
+        option.textContent = text;
+        input.appendChild(option);
+      });
+    } else {
+      input = document.createElement('input');
+      input.type = 'text';
+      if (def.list) input.setAttribute('list', def.list);
+    }
+    input.id = id;
+    input.value = value === undefined || value === null ? '' : String(value);
+    if (def.placeholder) input.placeholder = def.placeholder;
+    if (onChange) input.addEventListener('change', onChange);
+    wrap.appendChild(input);
+    if (def.hint) wrap.appendChild(sarabanEl('small', 'saraban-hint', def.hint));
+    return {wrap, input};
+  };
+
+  const showOrgError = (target, result) => {
+    const errors = result && result.errors ? Object.values(result.errors).filter((item) => typeof item === 'string') : [];
+    const message = result && !result.ok ? (errors[0] || result.message || 'ไม่สำเร็จ') : '';
+    target.textContent = message;
+    target.hidden = !message;
+    return !message;
+  };
+
+  const renderProfile = (data) => {
+    const signerOptions = [['0', '— ไม่กำหนด —']].concat(data.signers.map((item) => [String(item.id), item.name]));
+    const nodes = PROFILE_FIELDS.map((def) => {
+      const field = orgField(def.name === 'signer_id' ? {...def, options: signerOptions} : def, data.profile[def.name]);
+      org.inputs[def.name] = field.input;
+      return field.wrap;
+    });
+    refs.org.replaceChildren(...nodes);
+  };
+
+  const entryForm = (kind, target, entry) => {
+    const error = sarabanEl('p', 'saraban-error');
+    error.hidden = true;
+    const inputs = {};
+    const defs = kind === 'signer'
+      ? [
+        {name: 'name', label: 'ชื่อเต็มผู้ลงนาม', placeholder: 'เช่น นายสมชาย ใจดี'},
+        {name: 'position', label: 'ตำแหน่ง', kind: 'textarea'},
+        {name: 'acting', label: 'ลงนามแทน', kind: 'select', options: org.state.acting.map((text) => [text, text === '' ? '— ไม่ได้ลงนามแทน —' : text])},
+        {name: 'acting_for', label: 'ตำแหน่งที่ลงนามแทน', placeholder: 'เช่น ผู้อำนวยการสำนักงานทดสอบ'}
+      ]
+      : [
+        {name: 'salutation', label: 'คำขึ้นต้น', list: 'saraban-org-salutations'},
+        {name: 'name', label: 'ชื่อหรือตำแหน่งผู้รับ', placeholder: 'เช่น ผู้ว่าราชการจังหวัดเชียงใหม่'}
+      ];
+    const nodes = defs.map((def) => {
+      const field = orgField(def, entry ? entry[def.name] : (def.name === 'salutation' ? 'เรียน' : ''));
+      inputs[def.name] = field.input;
+      return field.wrap;
+    });
+    if (kind === 'recipient') {
+      const list = document.createElement('datalist');
+      list.id = 'saraban-org-salutations';
+      org.state.salutations.forEach((text) => {
+        const option = document.createElement('option');
+        option.value = text;
+        list.appendChild(option);
+      });
+      nodes.push(list);
+    }
+    const actions = sarabanEl('div', 'saraban-actions');
+    const save = sarabanEl('button', 'btn btn-primary icon-save', entry ? 'บันทึกการแก้ไข' : (kind === 'signer' ? 'เพิ่มผู้ลงนาม' : 'เพิ่มผู้รับ'));
+    save.type = 'button';
+    save.addEventListener('click', async () => {
+      const body = {id: entry ? entry.id : 0, kind};
+      Object.entries(inputs).forEach(([name, input]) => {
+        body[name] = input.value;
+      });
+      const result = await sarabanPost('api/saraban/org/entry', body);
+      if (showOrgError(error, result)) {
+        renderOrg(result.data);
+        NotificationManager.success('บันทึกแล้ว');
+      }
+    });
+    actions.appendChild(save);
+    if (entry) {
+      const cancel = sarabanEl('button', 'btn', 'ยกเลิก');
+      cancel.type = 'button';
+      cancel.addEventListener('click', () => entryForm(kind, target, null));
+      actions.appendChild(cancel);
+    }
+    target.replaceChildren(sarabanEl('h3', '', entry ? 'แก้ไข ' + entry.name : (kind === 'signer' ? 'เพิ่มผู้ลงนาม' : 'เพิ่มผู้รับ')), ...nodes, actions, error);
+  };
+
+  const renderList = (kind, list, items, form) => {
+    if (!items.length) {
+      list.replaceChildren(sarabanEl('li', 'saraban-empty', kind === 'signer' ? 'ยังไม่มีผู้ลงนาม' : 'ยังไม่มีผู้รับ'));
+      return;
+    }
+    list.replaceChildren(...items.map((item) => {
+      const li = sarabanEl('li');
+      const text = sarabanEl('div', 'saraban-directory-text');
+      if (kind === 'signer') {
+        text.appendChild(sarabanEl('strong', '', '(' + item.name + ')'));
+        item.lines.split('\n').forEach((line) => text.appendChild(sarabanEl('span', '', line)));
+      } else {
+        text.appendChild(sarabanEl('strong', '', item.salutation + ' ' + item.name));
+      }
+      const edit = sarabanEl('button', 'btn icon-edit', 'แก้ไข');
+      edit.type = 'button';
+      edit.addEventListener('click', () => {
+        entryForm(kind, form, item);
+        form.scrollIntoView({block: 'nearest', behavior: 'smooth'});
+      });
+      const remove = sarabanEl('button', 'btn btn-danger icon-delete', 'ลบ');
+      remove.type = 'button';
+      remove.addEventListener('click', async () => {
+        if (!window.confirm('ลบ ' + item.name + '? หนังสือที่เคยใช้ชื่อนี้ไม่เปลี่ยน')) return;
+        const result = await sarabanPost('api/saraban/org/remove', {id: item.id});
+        if (result.ok && result.data) {
+          renderOrg(result.data);
+        } else {
+          NotificationManager.error(result.message || 'ลบไม่สำเร็จ');
+        }
+      });
+      li.append(text, edit, remove);
+      return li;
+    }));
+  };
+
+  const renderOrg = (data) => {
+    org.state = data;
+    renderProfile(data);
+    renderList('signer', refs.signers, data.signers, refs.signerForm);
+    renderList('recipient', refs.recipients, data.recipients, refs.recipientForm);
+    entryForm('signer', refs.signerForm, null);
+    entryForm('recipient', refs.recipientForm, null);
+  };
+
+  sarabanGet('api/saraban/org').then((result) => {
+    if (showOrgError(refs.orgError, result)) renderOrg(result.data);
+  });
+
+  refs.saveOrg.addEventListener('click', async () => {
+    const profile = {};
+    Object.entries(org.inputs).forEach(([name, input]) => {
+      profile[name] = input.value;
+    });
+    const result = await sarabanPost('api/saraban/org/profile', {profile});
+    if (showOrgError(refs.orgError, result)) {
+      renderOrg(result.data);
+      NotificationManager.success('บันทึกข้อมูลหน่วยงานแล้ว');
+    }
   });
 };
