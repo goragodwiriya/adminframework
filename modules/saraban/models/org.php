@@ -32,7 +32,8 @@ class Model extends \Kotchasan\Model
         'fax' => 100,
         'email' => 255,
         'digits' => 10,
-        'signer_id' => 11
+        'signer_id' => 11,
+        'number_first' => 1
     ];
 
     /**
@@ -63,6 +64,7 @@ class Model extends \Kotchasan\Model
         $profile = array_fill_keys(array_keys(self::PROFILE), '');
         $profile['digits'] = 'arabic';
         $profile['signer_id'] = 0;
+        $profile['number_first'] = 0;
         $file = self::file();
         if (is_file($file)) {
             $saved = json_decode((string) file_get_contents($file), true);
@@ -113,6 +115,9 @@ class Model extends \Kotchasan\Model
             }
             if ($name === 'signer_id') {
                 $result[$name] = max(0, (int) $input[$name]);
+            } elseif ($name === 'number_first') {
+                // เฟส 3: ออกเลขก่อนผู้มีอำนาจอนุมัติ (ผู้อนุมัติเห็นเลขจริง)
+                $result[$name] = empty($input[$name]) ? 0 : 1;
             } elseif ($name === 'digits') {
                 $result[$name] = $input[$name] === 'thai' ? 'thai' : 'arabic';
             } else {

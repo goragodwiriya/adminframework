@@ -1,0 +1,27 @@
+<!-- ทะเบียนส่งและคลัง (/saraban-archive) — หนังสือที่ลงนาม ส่ง และเก็บแล้ว (api/saraban/workflow/archive) -->
+<div class="card-groups saraban" data-script="sarabanArchive">
+  <header>
+    <div>
+      <h1 class="icon-folder">ทะเบียนส่งและคลัง</h1>
+      <p data-ref="scope">หนังสือที่ลงนามแล้วของแผนก พร้อมการส่งและไฟล์ฉบับลงนาม</p>
+    </div>
+    <div class="saraban-actions">
+      <label class="saraban-filter">
+        <span>ขั้นตอน</span>
+        <select data-ref="status"></select>
+      </label>
+      <label class="saraban-filter">
+        <span>ปี พ.ศ.</span>
+        <input type="number" data-ref="year" min="2500" max="2700" placeholder="ทุกปี">
+      </label>
+      <label class="saraban-filter">
+        <span>ค้นหา</span>
+        <input type="search" data-ref="search" maxlength="100" placeholder="เรื่อง หรือเลขที่">
+      </label>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <div data-ref="list"></div>
+  </div>
+</div>

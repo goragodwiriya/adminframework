@@ -67,7 +67,15 @@ class Controller extends ApiController
                     'updated_at' => $row->updated_at,
                     // เติมช่องที่แบบรุ่นนี้มีแต่ข้อมูลเก่าไม่มี และตัดช่องแปลกปลอม
                     'data' => Forms::sanitize($type, array_merge(Forms::defaults($type), $row->data)),
-                    'number' => \Saraban\Numbers\Model::forDocument($row->id)
+                    'number' => \Saraban\Numbers\Model::forDocument($row->id),
+                    'status' => $row->status,
+                    'status_label' => \Saraban\Workflow\Model::STATUS[$row->status] ?? $row->status,
+                    'editable' => in_array($row->status, \Saraban\Workflow\Model::EDITABLE, true),
+                    'version_no' => $row->version_no,
+                    'access' => $row->access,
+                    'actions' => \Saraban\Workflow\Model::allowed($login, \Saraban\Workflow\Model::load($row->id)),
+                    'files' => \Saraban\Files\Model::listFor('document_id', $row->id),
+                    'last_return' => \Saraban\Workflow\Model::lastReturn($row->id)
                 ];
             } else {
                 $type = $request->get('type')->filter('a-z');
@@ -92,7 +100,15 @@ class Controller extends ApiController
                     'updated_at' => null,
                     'data' => $data,
                     'template' => $key !== '' ? ['key' => $template['key'], 'name' => $template['name']] : null,
-                    'number' => null
+                    'number' => null,
+                    'status' => 'draft',
+                    'status_label' => \Saraban\Workflow\Model::STATUS['draft'],
+                    'editable' => true,
+                    'version_no' => 1,
+                    'access' => 'normal',
+                    'actions' => [],
+                    'files' => [],
+                    'last_return' => null
                 ];
             }
 
@@ -149,6 +165,9 @@ class Controller extends ApiController
             $result['number'] = $number;
             if ($result['status'] === 'notfound') {
                 return $this->errorResponse('ไม่พบเอกสาร หรือคุณไม่ใช่เจ้าของเอกสารนี้', 404);
+            }
+            if ($result['status'] === 'locked') {
+                return $this->errorResponse('หนังสือนี้อยู่ในขั้นตอน "'.(\Saraban\Workflow\Model::STATUS[$result['doc_status']] ?? $result['doc_status']).'" แก้ไขไม่ได้ ถ้าต้องแก้ให้ขอคืนหรือขอแก้เป็นรุ่นใหม่', 409);
             }
             if ($result['status'] === 'saved') {
                 \Index\Log\Model::add($result['id'], 'saraban', $id === 0 ? 'Create' : 'Save', 'บันทึกหนังสือ: '.mb_substr($data['subject'] ?? '', 0, 100), $login->id);

@@ -42,7 +42,7 @@ class Model extends \Kotchasan\Model
     public static function get($id, $ownerId)
     {
         $row = static::createQuery()
-            ->select('id', 'owner_id', 'doc_type', 'form_version', 'title', 'doc_no', 'doc_date', 'content', 'revision', 'created_at', 'updated_at')
+            ->select('id', 'owner_id', 'doc_type', 'form_version', 'title', 'doc_no', 'doc_date', 'content', 'revision', 'status', 'department', 'access', 'version_no', 'status_at', 'created_at', 'updated_at')
             ->from('saraban_document')
             ->where([
                 ['id', (int) $id],
@@ -55,6 +55,7 @@ class Model extends \Kotchasan\Model
             $row->id = (int) $row->id;
             $row->revision = (int) $row->revision;
             $row->form_version = (int) $row->form_version;
+            $row->version_no = (int) $row->version_no;
         }
 
         return $row;
@@ -105,7 +106,10 @@ class Model extends \Kotchasan\Model
      * @param array $data ผ่าน Forms::sanitize() แล้ว
      * @param int $revision รุ่นที่ผู้ใช้เปิดมาแก้ (ฉบับใหม่ไม่ใช้)
      *
-     * @return array ['status' => saved|conflict|notfound, 'id' => int, 'revision' => int, 'updated_at' => string]
+     * แก้ได้เฉพาะฉบับที่ยังเป็นร่างหรือถูกส่งคืน (เงื่อนไขอยู่ในคำสั่ง UPDATE เอง)
+     * ฉบับที่ส่งตรวจแล้วตอบ locked
+     *
+     * @return array ['status' => saved|conflict|notfound|locked, 'id' => int, 'revision' => int, 'updated_at' => string]
      */
     public static function save($ownerId, $id, $type, $data, $revision)
     {
@@ -134,7 +138,8 @@ class Model extends \Kotchasan\Model
             ['id', (int) $id],
             ['owner_id', (int) $ownerId],
             ['doc_type', $type],
-            ['revision', (int) $revision]
+            ['revision', (int) $revision],
+            ['status', \Saraban\Workflow\Model::EDITABLE]
         ], $row);
         if ($affected > 0) {
             return ['status' => 'saved', 'id' => (int) $id, 'revision' => $row['revision'], 'updated_at' => $now];
@@ -144,12 +149,18 @@ class Model extends \Kotchasan\Model
         if (!$current || $current->doc_type !== $type) {
             return ['status' => 'notfound', 'id' => (int) $id, 'revision' => 0, 'updated_at' => ''];
         }
+        if (!in_array($current->status, \Saraban\Workflow\Model::EDITABLE, true)) {
+            return ['status' => 'locked', 'id' => (int) $id, 'revision' => $current->revision, 'updated_at' => $current->updated_at, 'doc_status' => $current->status];
+        }
 
         return ['status' => 'conflict', 'id' => (int) $id, 'revision' => $current->revision, 'updated_at' => $current->updated_at];
     }
 
     /**
      * ลบเอกสารของเจ้าของ
+     *
+     * ลบได้เฉพาะร่างที่ยังไม่เคยเข้าขั้นตอนงาน (ไม่มีประวัติใน saraban_event)
+     * ฉบับที่เคยส่งตรวจแล้วเป็นหลักฐาน ลบไม่ได้
      *
      * @param int|array $ids
      * @param int $ownerId
@@ -162,11 +173,34 @@ class Model extends \Kotchasan\Model
         if (empty($ids)) {
             return 0;
         }
-
-        return \Kotchasan\DB::create()->delete('saraban_document', [
+        $used = [];
+        // แนบหรือลบไฟล์ของร่างไม่นับเป็นการเข้าขั้นตอนงาน
+        foreach (static::createQuery()->select('document_id')->from('saraban_event')->where([['document_id', $ids], ['action', 'NOT IN', ['attach', 'detach']]])->groupBy('document_id')->fetchAll() as $row) {
+            $used[] = (int) $row->document_id;
+        }
+        $ids = array_values(array_diff($ids, $used));
+        if (empty($ids)) {
+            return 0;
+        }
+        $db = \Kotchasan\DB::create();
+        $count = $db->delete('saraban_document', [
             ['id', $ids],
-            ['owner_id', (int) $ownerId]
+            ['owner_id', (int) $ownerId],
+            ['status', 'draft']
         ], 0);
+        if ($count > 0) {
+            foreach ($ids as $id) {
+                if (!$db->first('saraban_document', [['id', $id]], ['id'])) {
+                    $db->delete('saraban_event', [['document_id', $id]], 0);
+                }
+            }
+            // ไฟล์แนบของร่างที่ลบ
+            foreach (\Saraban\Files\Model::orphans() as $fileId) {
+                \Saraban\Files\Model::discard($fileId);
+            }
+        }
+
+        return $count;
     }
 
     /**
@@ -207,7 +241,7 @@ class Model extends \Kotchasan\Model
             $where[] = ['doc_type', $params['doc_type']];
         }
         $query = static::createQuery()
-            ->select('id', 'doc_type', 'title', 'doc_no', 'doc_date', 'updated_at')
+            ->select('id', 'doc_type', 'title', 'doc_no', 'doc_date', 'status', 'version_no', 'updated_at')
             ->from('saraban_document')
             ->where($where);
         if (!empty($params['search'])) {

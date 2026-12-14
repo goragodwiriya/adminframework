@@ -83,6 +83,10 @@ class Controller extends ApiController
             if (!$document) {
                 return $this->errorResponse('บันทึกหนังสือก่อน แล้วจึงออกเลข', 404);
             }
+            // หนังสือที่ส่งตรวจแล้ว งานสารบรรณเป็นผู้ออกเลขในขั้นตอน "ออกเลข"
+            if (!in_array($document->status, \Saraban\Workflow\Model::EDITABLE, true)) {
+                return $this->errorResponse('หนังสือนี้ส่งเข้าขั้นตอนงานแล้ว งานสารบรรณจะออกเลขให้ในขั้นตอนออกเลข', 409);
+            }
             $result = Model::issue($login->id, $id, $document->doc_type, $document->data, Model::currentYear(), isset($body['request_key']) && is_string($body['request_key']) ? $body['request_key'] : '');
             if ($result['status'] === 'error') {
                 return $this->errorResponse($result['message'], 422);
@@ -124,6 +128,12 @@ class Controller extends ApiController
             $number = Model::find(isset($body['number_id']) ? (int) $body['number_id'] : 0);
             if (!$number || ($number['owner_id'] !== (int) $login->id && !ApiController::hasPermission($login, 'can_config'))) {
                 return $this->errorResponse('ไม่พบเลขนี้ หรือคุณไม่มีสิทธิ์ยกเลิก', 404);
+            }
+            if ($number['document_id'] !== null) {
+                $current = \Saraban\Workflow\Model::load($number['document_id']);
+                if ($current && !in_array($current->status, \Saraban\Workflow\Model::EDITABLE, true)) {
+                    return $this->errorResponse('หนังสือที่ใช้เลขนี้อยู่ในขั้นตอน "'.\Saraban\Workflow\Model::STATUS[$current->status].'" ต้องส่งคืนก่อนจึงยกเลิกเลขได้', 409);
+                }
             }
             $result = Model::cancel($number['id'], $login->id, isset($body['reason']) && is_string($body['reason']) ? $body['reason'] : '');
             if ($result['status'] === 'error') {

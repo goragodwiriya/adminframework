@@ -13,6 +13,7 @@
       <button type="button" class="btn icon-pdf" data-ref="pdf" disabled>PDF</button>
       <button type="button" class="btn icon-search" data-ref="pageCheck" disabled title="แปลงเป็น PDF แล้วตรวจจำนวนหน้าและกลุ่มลงนาม">ตรวจหน้า</button>
       <button type="button" class="btn icon-copy" data-ref="saveTemplate" disabled>บันทึกเป็นต้นแบบ</button>
+      <button type="button" class="btn btn-success icon-send" data-ref="submit" disabled title="ส่งให้ผู้ตรวจ หลังส่งแล้วแก้ไม่ได้จนกว่าจะดึงกลับหรือถูกตีกลับ">ส่งตรวจ</button>
     </div>
   </header>
   <div class="content-body">
@@ -24,6 +25,19 @@
       </div>
     </div>
     <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <div class="saraban-returned" data-ref="returned" role="alert" hidden></div>
+    <details class="saraban-panel saraban-enclosures" data-ref="enclosures" hidden>
+      <summary>ไฟล์แนบและชั้นการเข้าถึง <span data-ref="enclosureCount"></span></summary>
+      <ul class="saraban-files" data-ref="files"></ul>
+      <div class="saraban-actions">
+        <input type="file" data-ref="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx,.xls,.xlsx,.odt,.ods" aria-label="เลือกไฟล์แนบ">
+        <button type="button" class="btn icon-upload" data-ref="upload">แนบไฟล์</button>
+      </div>
+      <label class="saraban-check">
+        <input type="checkbox" data-ref="restricted">
+        <span>ลับเฉพาะ: ให้เห็นเฉพาะผู้ที่ทำงานกับหนังสือนี้และผู้ที่ต้องทำขั้นถัดไป (ไม่ใช่ชั้นความลับตามระเบียบรักษาความลับของทางราชการ)</span>
+      </label>
+    </details>
     <div class="saraban-template-bar" data-ref="templateBar" hidden>
       <label>
         <span>ใช้ต้นแบบ</span>

@@ -1,0 +1,36 @@
+<!-- ทะเบียนรับ (/saraban-incoming) — ลงรับ มอบหมาย ปิดงาน (api/saraban/incoming)
+     งานสารบรรณเห็นทะเบียนรับของแผนก ผู้ใช้ทั่วไปเห็นเฉพาะที่มอบหมายให้ -->
+<div class="card-groups saraban" data-script="sarabanIncoming">
+  <header>
+    <div>
+      <h1 class="icon-download">ทะเบียนรับ</h1>
+      <p>เลขรับนับแยกแผนกและปี พ.ศ. หนังสือที่อาจรับซ้ำ ระบบเตือนก่อนออกเลข เลขรับที่ยกเลิกไม่ถูกนำกลับมาใช้</p>
+    </div>
+    <div class="saraban-actions">
+      <label class="saraban-filter">
+        <span>สถานะ</span>
+        <select data-ref="status"><option value="">ทุกสถานะ</option></select>
+      </label>
+      <label class="saraban-filter">
+        <span>ค้นหา</span>
+        <input type="search" data-ref="search" maxlength="100" placeholder="เรื่อง ผู้ส่ง ที่ เลขรับ">
+      </label>
+      <button type="button" class="btn btn-primary icon-plus" data-ref="new" hidden>ลงรับ</button>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <form class="saraban-panel saraban-receive" data-ref="form" hidden novalidate autocomplete="off">
+      <h2>ลงรับหนังสือ</h2>
+      <div class="saraban-org" data-ref="fields"></div>
+      <ul class="saraban-notices" data-ref="duplicates" hidden></ul>
+      <div class="saraban-actions">
+        <button type="submit" class="btn btn-primary icon-save" data-ref="submit">ลงรับ</button>
+        <button type="button" class="btn" data-ref="confirmDuplicate" hidden>เป็นคนละฉบับ ลงรับต่อ</button>
+        <button type="button" class="btn" data-ref="cancel">ยกเลิก</button>
+      </div>
+    </form>
+    <div class="saraban-panel" data-ref="detail" hidden></div>
+    <div data-ref="list"></div>
+  </div>
+</div>
