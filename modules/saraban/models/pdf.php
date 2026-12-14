@@ -214,6 +214,78 @@ class Model
     }
 
     /**
+     * จำนวนหน้าของ PDF โดยนับวัตถุ /Type /Page (ไม่นับ /Pages) ใช้ได้กับไฟล์ที่ LibreOffice สร้าง
+     *
+     * @param string $pdf
+     *
+     * @return int
+     */
+    public static function pageCount($pdf)
+    {
+        return (int) preg_match_all('#/Type\s*/Page(?![a-zA-Z])#', (string) $pdf);
+    }
+
+    /**
+     * ข้อความแยกทีละหน้าด้วย pdftotext (poppler-utils)
+     * ตั้งเองได้ที่ settings/config.php : 'saraban_pdftotext' => '/path/to/pdftotext'
+     *
+     * @param string $pdf
+     *
+     * @return array|null ข้อความของแต่ละหน้า หรือ null เมื่อไม่มีเครื่องมือ
+     */
+    public static function pageTexts($pdf)
+    {
+        $tool = self::findTool('saraban_pdftotext', 'pdftotext');
+        if ($tool === null || !self::canRunProcess()) {
+            return null;
+        }
+        $dir = self::makeTempDir();
+        try {
+            file_put_contents($dir.'/document.pdf', $pdf);
+            $env = ['PATH' => getenv('PATH') ?: '/usr/local/bin:/usr/bin:/bin', 'LANG' => 'C.UTF-8'];
+            list($code) = self::run([$tool, '-enc', 'UTF-8', $dir.'/document.pdf', $dir.'/out/document.txt'], $env, $dir, 30);
+            $text = @file_get_contents($dir.'/out/document.txt');
+            if ($code !== 0 || $text === false) {
+                return null;
+            }
+            // pdftotext คั่นหน้าด้วย form feed และจบไฟล์ด้วย form feed หนึ่งตัว
+            $pages = explode("\f", $text);
+            if (count($pages) > 1 && trim(end($pages)) === '') {
+                array_pop($pages);
+            }
+
+            return $pages;
+        } finally {
+            self::removeTree($dir);
+        }
+    }
+
+    /**
+     * @param string $configKey
+     * @param string $name
+     *
+     * @return string|null
+     */
+    private static function findTool($configKey, $name)
+    {
+        $candidates = [];
+        $cfg = \Kotchasan\Config::create();
+        if (!empty($cfg->$configKey)) {
+            $candidates[] = $cfg->$configKey;
+        }
+        foreach (['/usr/bin/', '/usr/local/bin/', '/opt/homebrew/bin/'] as $dir) {
+            $candidates[] = $dir.$name;
+        }
+        foreach ($candidates as $path) {
+            if (@is_file($path) && @is_executable($path)) {
+                return $path;
+            }
+        }
+
+        return null;
+    }
+
+    /**
      * @return bool
      */
     private static function canRunProcess()

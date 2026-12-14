@@ -133,6 +133,7 @@
 }
 .saraban-check-error button { border-color: var(--color-error); }
 .saraban-check-warning button { border-color: var(--color-warning); }
+.saraban-check-info button { border-color: var(--color-primary); }
 .saraban-preview-note { color: var(--color-text-muted); font-size: 0.85rem; margin: 0.5rem 0 0; }
 
 /* ----- แผ่นตัวอย่าง A4 (หน่วยจริงเป็น มม./pt แล้วย่อด้วย transform) ----- */
@@ -246,3 +247,12 @@
 .saraban-number-table th, .saraban-number-table td { border-bottom: 1px solid var(--color-border); padding: 0.4rem 0.5rem; text-align: left; vertical-align: top; }
 .saraban-number-table tr.is-cancelled td { color: var(--color-text-muted); }
 .saraban-number-table tr.is-cancelled td:nth-child(2) { text-decoration: line-through; }
+
+/* ช่วงอำนาจลงนามในรายชื่อผู้ลงนาม */
+.saraban-period {
+  font-size: 0.85em;
+  color: var(--color-text-muted);
+}
+.saraban-period-off {
+  color: var(--color-error);
+}

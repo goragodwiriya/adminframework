@@ -42,6 +42,7 @@ use Saraban\Forms\Model as Forms;
 use Saraban\Layout\Model as Layout;
 use Saraban\Numbers\Model as Numbers;
 use Saraban\Org\Model as Org;
+use Saraban\Pages\Model as Pages;
 use Saraban\Pdf\Model as Pdf;
 use Saraban\Salutations\Model as Salutations;
 use Saraban\Templates\Model as Templates;
@@ -468,6 +469,10 @@ if ($canPdf && $hasPoppler) {
             check($label.': หน้า 1 ไม่มีเลขหน้า หน้า 2 มี "- 2 -"', strpos(squash($first), '-1-') === false && strpos($second, '-2-') === 0);
         }
         check($label.': คำลงท้าย ชื่อ และตำแหน่งอยู่หน้าเดียวกัน', $closingPage > 0 && $closingPage === $namePage && $namePage === $positionPage, 'คำลงท้ายหน้า '.$closingPage.' ชื่อหน้า '.$namePage.' ตำแหน่งหน้า '.$positionPage);
+        $bytes = file_get_contents($file);
+        $texts = Pdf::pageTexts($bytes);
+        $analysis = Pages::analyze('external', Forms::sanitize('external', $data), Pdf::pageCount($bytes), $texts);
+        check($label.': ตรวจหน้าจาก PDF นับหน้าตรงกับ pdfinfo และไม่พบกลุ่มลงนามอยู่โดด ๆ', $analysis['pages'] === $pages && $texts !== null && count($texts) === $pages && !in_array('warning', array_column($analysis['issues'], 'level'), true), json_encode($analysis['issues'], JSON_UNESCAPED_UNICODE));
         if ($closingPage > 1 && $closingPage === $namePage) {
             $split++;
         }
@@ -589,6 +594,76 @@ $check = Forms::validate('external', Forms::sanitize('external', $ext));
 check('หนังสือภายนอก: ตัวอย่างที่ถูกต้องไม่มีคำเตือน', $check['warnings'] === [], json_encode($check['warnings'], JSON_UNESCAPED_UNICODE));
 $check = Forms::validate('memo', Forms::sanitize('memo', ['recipient' => 'นายกรัฐมนตรี'] + samples()['memo']));
 check('บันทึก: ตรวจคู่คำกับผู้รับเหมือนหนังสือภายนอก', in_array('salutation', array_column($check['warnings'], 'field'), true));
+
+// ---------------------------------------------------------------- 6.3 ช่วงอำนาจลงนาม
+
+section('6.3) ช่วงอำนาจลงนาม');
+$acting = ['name' => 'นายเอก ทดสอบ', 'position' => 'รองผู้อำนวยการ', 'acting' => 'รักษาราชการแทน', 'acting_for' => 'ผู้อำนวยการ', 'valid_from' => '2026-10-01', 'valid_to' => '2026-12-31'];
+$acting['lines'] = Org::signerPosition($acting);
+check('ช่วงอำนาจ: นับวันแรกและวันสุดท้าย', Org::activeOn($acting, '2026-10-01') && Org::activeOn($acting, '2026-12-31') && !Org::activeOn($acting, '2026-09-30') && !Org::activeOn($acting, '2027-01-01'));
+check('ช่วงอำนาจ: ว่างทั้งสองด้านคือไม่จำกัด', Org::activeOn(['valid_from' => '', 'valid_to' => ''], '1990-01-01'));
+check('ช่วงอำนาจ: ข้อความช่วงวันเป็นวันที่ไทย', Org::periodText($acting) === '1 ตุลาคม 2569 ถึง 31 ธันวาคม 2569' && Org::periodText(['valid_from' => '', 'valid_to' => '2026-12-31']) === 'ถึง 31 ธันวาคม 2569' && Org::periodText(['valid_from' => '', 'valid_to' => '']) === '', Org::periodText($acting));
+$letter = ['signer_name' => 'นายเอก ทดสอบ', 'signer_position' => $acting['lines'], 'doc_date' => '2026-11-15'];
+check('ลงนามในช่วงอำนาจ ไม่มีคำเตือน', Org::authorityWarnings('external', $letter, [$acting]) === []);
+$warn = Org::authorityWarnings('external', ['doc_date' => '2027-01-05'] + $letter, [$acting]);
+check('ลงนามหลังหมดช่วงรักษาราชการแทน มีคำเตือนที่ช่องผู้ลงนาม', count($warn) === 1 && $warn[0]['field'] === 'signer_name' && strpos($warn[0]['message'], '31 ธันวาคม 2569') !== false, json_encode($warn, JSON_UNESCAPED_UNICODE));
+check('ชื่อที่ไม่อยู่ในรายชื่อผู้ลงนาม ไม่ตรวจช่วงอำนาจ', Org::authorityWarnings('external', ['signer_name' => 'นางบี อื่น'] + $letter, [$acting]) === []);
+check('รายงานการประชุมไม่ตรวจช่วงอำนาจ (ผู้จดรายงาน)', Org::authorityWarnings('minutes', ['doc_date' => '2027-01-05'] + $letter, [$acting]) === []);
+$own = ['name' => 'นายเอก ทดสอบ', 'position' => 'รองผู้อำนวยการ', 'acting' => '', 'acting_for' => '', 'valid_from' => '', 'valid_to' => ''];
+$own['lines'] = Org::signerPosition($own);
+check('ชื่อเดียวกันสองรายการ: ลงนามในตำแหน่งจริงหลังหมดช่วงรักษาราชการ ไม่เตือน', Org::authorityWarnings('external', ['signer_position' => 'รองผู้อำนวยการ', 'doc_date' => '2027-01-05'] + $letter, [$acting, $own]) === []);
+check('ชื่อเดียวกันสองรายการ: ใช้ตำแหน่งรักษาราชการแทนนอกช่วง ยังเตือน', count(Org::authorityWarnings('external', ['doc_date' => '2027-01-05'] + $letter, [$own, $acting])) === 1);
+check('ชื่อที่พิมพ์มีวงเล็บและเว้นวรรคต่างกัน ยังจับคู่ได้', count(Org::authorityWarnings('external', ['signer_name' => '(นายเอก  ทดสอบ)', 'doc_date' => '2027-01-05'] + $letter, [$acting])) === 1);
+list($entry, $errors) = Org::cleanEntry(['kind' => 'signer', 'name' => 'นายเอก', 'position' => 'รอง', 'valid_from' => '2026-12-31', 'valid_to' => '2026-10-01']);
+check('วันสิ้นสุดอำนาจก่อนวันเริ่ม เป็นข้อผิดพลาด', isset($errors['valid_to']));
+list($entry, $errors) = Org::cleanEntry(['kind' => 'signer', 'name' => 'นายเอก', 'position' => 'รอง', 'valid_from' => '31/12/2569']);
+check('วันเริ่มมีอำนาจที่ไม่ใช่วันที่ เป็นข้อผิดพลาด', isset($errors['valid_from']));
+list($entry, $errors) = Org::cleanEntry(['kind' => 'signer', 'name' => 'นายเอก', 'position' => 'รอง', 'valid_from' => '', 'valid_to' => '2026-12-31']);
+check('ช่วงอำนาจว่างได้ เก็บเป็น NULL', $errors === [] && $entry['valid_from'] === null && $entry['valid_to'] === '2026-12-31');
+list($entry) = Org::cleanEntry(['kind' => 'recipient', 'name' => 'ผู้ว่า', 'valid_from' => '2026-01-01']);
+check('สมุดผู้รับไม่มีช่วงอำนาจ', $entry['valid_from'] === null && $entry['valid_to'] === null);
+
+// ---------------------------------------------------------------- 6.4 ตรวจหน้าจาก PDF (ข้อความจำลอง)
+
+section('6.4) ตรวจล้นหน้า (ข้อความจำลอง)');
+$ext = Forms::sanitize('external', samples()['external']);
+$tail = Forms::lines($ext['body_conclusion']);
+$tail = end($tail);
+$bodyPage = 'ที่ นร 0105/123 '.$ext['body_cause'];
+$check = Pages::analyze('external', $ext, 1, [$bodyPage.' '.$ext['body_conclusion'].' ขอแสดงความนับถือ ('.$ext['signer_name'].')']);
+check('หนังสือหน้าเดียว ไม่มีรายการ', $check['pages'] === 1 && $check['issues'] === []);
+$check = Pages::analyze('external', $ext, 2, [$bodyPage, $tail.' ขอแสดงความนับถือ ('.$ext['signer_name'].') ผู้อำนวยการกองกลาง']);
+check('กลุ่มลงนามหน้า 2 มีท้ายเนื้อหาติดไป: แจ้งจำนวนหน้าอย่างเดียว', count($check['issues']) === 1 && $check['issues'][0]['level'] === 'info', json_encode($check['issues'], JSON_UNESCAPED_UNICODE));
+$check = Pages::analyze('external', $ext, 2, [$bodyPage.' '.$ext['body_conclusion'], '- 2 - ขอแสดงความนับถือ ('.$ext['signer_name'].') ผู้อำนวยการกองกลาง']);
+$orphan = array_values(array_filter($check['issues'], function ($item) {
+    return $item['level'] === 'warning';
+}));
+check('กลุ่มลงนามขึ้นหน้า 2 โดยไม่มีเนื้อหา: เตือนและชี้ช่องเนื้อหาช่องสุดท้าย', count($orphan) === 1 && $orphan[0]['field'] === 'body_conclusion' && strpos($orphan[0]['message'], 'หน้า 2') !== false, json_encode($check['issues'], JSON_UNESCAPED_UNICODE));
+$thai = array_merge($ext, ['body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณา ภายใน 15 วัน']);
+$check = Pages::analyze('external', $thai, 2, [$bodyPage, 'จึงเรียนมาเพื่อโปรดพิจารณา ภายใน ๑๕ วัน ขอแสดงความนับถือ ('.$ext['signer_name'].')']);
+check('เทียบท้ายเนื้อหาได้แม้ PDF เป็นเลขไทย', count(array_filter($check['issues'], function ($item) {
+    return $item['level'] === 'warning';
+})) === 0);
+$check = Pages::analyze('external', $ext, 2, [$bodyPage.' '.$tail.' ขอแสดงความนับถือ ('.$ext['signer_name'].') ผู้อำนวยการกองกลาง', '- 2 - '.$ext['owner_unit'].' โทร. '.$ext['phone']]);
+check('ส่วนราชการเจ้าของเรื่องแยกไปหน้า 2: แจ้งระดับข้อมูล', in_array('ส่วนราชการเจ้าของเรื่องและช่องทางติดต่อขึ้นหน้า 2 แยกจากผู้ลงนาม ถ้าต้องการให้จบในหน้าเดียวกรุณาย่อเนื้อความ', array_column($check['issues'], 'message'), true), json_encode($check['issues'], JSON_UNESCAPED_UNICODE));
+$check = Pages::analyze('stamped', Forms::sanitize('stamped', samples()['stamped']), 2, null);
+check('หนังสือประทับตราล้นไปหน้า 2: เตือน แม้ไม่มี pdftotext', $check['textChecked'] === false && count($check['issues']) === 1 && $check['issues'][0]['level'] === 'warning' && $check['issues'][0]['field'] === 'body');
+$rules = Forms::sanitize('regulation', samples()['regulation']);
+$check = Pages::analyze('regulation', $rules, 2, ['ระเบียบ ...', 'ข้อ 9 ให้ผู้อำนวยการ รักษาการตามระเบียบนี้ ประกาศ ณ วันที่ ('.$rules['signer_name'].')']);
+check('ระเบียบ: หน้าสุดท้ายมีข้อผู้รักษาการ ถือว่ามีเนื้อหา', count(array_filter($check['issues'], function ($item) {
+    return $item['level'] === 'warning';
+})) === 0, json_encode($check['issues'], JSON_UNESCAPED_UNICODE));
+check('จำนวนหน้าจากไฟล์ PDF: นับ /Type /Page ไม่นับ /Pages', Pdf::pageCount("<< /Type /Pages /Kids [3 0 R 4 0 R] >>\n<< /Type /Page >>\n<< /Type/Page /Parent 2 0 R >>") === 2);
+$layout = Layout::build('external', $ext);
+$closing = null;
+foreach ($layout['blocks'] as $i => $block) {
+    foreach ($block['runs'] as $run) {
+        if (isset($run['text']) && $run['text'] === $ext['closing']) {
+            $closing = $i;
+        }
+    }
+}
+check('ย่อหน้าสุดท้ายของเนื้อหาผูกไปกับคำลงท้าย (keepNext)', $closing !== null && $layout['blocks'][$closing - 1]['keepNext'] === true);
 
 // ---------------------------------------------------------------- 7. ผ่าน API กับฐานข้อมูล
 
@@ -793,6 +868,42 @@ if (!$useDb) {
             $r = $call($export, 'docx', 'GET', $fresh, ['id' => $freshDoc]);
             $parts = zipParts($r['body']);
             check('ส่งออกฉบับเดิมยังเป็นเลขไทยและตำแหน่งเดิม', isset($parts['word/document.xml']) && strpos($parts['word/document.xml'], 'นร ๐๑๐๕/๑๒๓') !== false && strpos($parts['word/document.xml'], 'ปฏิบัติราชการแทน') !== false);
+
+            // ช่วงอำนาจลงนาม
+            $r = $call($org, 'entry', 'POST', $admin, [], ['id' => $signerId, 'kind' => 'signer', 'name' => 'นายเอก ทดสอบ', 'position' => 'ผู้อำนวยการสำนักงานทดสอบ', 'acting' => '', 'valid_from' => '2026-12-31', 'valid_to' => '2026-01-01']);
+            check('API: วันสิ้นสุดอำนาจก่อนวันเริ่ม ถูกปฏิเสธ (400)', $r['code'] === 400);
+            $r = $call($org, 'entry', 'POST', $admin, [], ['id' => $signerId, 'kind' => 'signer', 'name' => 'นายเอก ทดสอบ', 'position' => 'ผู้อำนวยการสำนักงานทดสอบ', 'acting' => '', 'valid_from' => '2025-01-01', 'valid_to' => '2025-12-31']);
+            $listed = [];
+            foreach (isset($r['json']['data']['signers']) ? $r['json']['data']['signers'] : [] as $item) {
+                if ($item['id'] === $signerId) {
+                    $listed = $item;
+                }
+            }
+            check('API: บันทึกช่วงอำนาจแล้ว รายชื่อบอกช่วงและว่าวันนี้อยู่นอกช่วง', $r['code'] === 200 && $listed && $listed['valid_from'] === '2025-01-01' && $listed['valid_to'] === '2025-12-31' && $listed['period'] === '1 มกราคม 2568 ถึง 31 ธันวาคม 2568' && $listed['active'] === false, json_encode($listed, JSON_UNESCAPED_UNICODE));
+            $inRange = array_merge(samples()['external'], ['signer_name' => 'นายเอก ทดสอบ', 'signer_position' => 'ผู้อำนวยการสำนักงานทดสอบ', 'doc_date' => '2025-06-01']);
+            $r = $call($doc, 'preview', 'POST', $fresh, [], ['type' => 'external', 'data' => $inRange]);
+            check('ตัวอย่าง: วันที่หนังสืออยู่ในช่วงอำนาจ ไม่เตือนผู้ลงนาม', $r['code'] === 200 && !in_array('signer_name', array_column($r['json']['data']['warnings'], 'field'), true));
+            $r = $call($doc, 'preview', 'POST', $fresh, [], ['type' => 'external', 'data' => array_merge($inRange, ['doc_date' => '2026-12-14'])]);
+            check('ตัวอย่าง: วันที่หนังสือหลังหมดช่วงอำนาจ เตือนที่ช่องผู้ลงนาม', $r['code'] === 200 && in_array('signer_name', array_column($r['json']['data']['warnings'], 'field'), true));
+            $r = $call($doc, 'save', 'POST', $fresh, [], ['id' => 0, 'type' => 'external', 'revision' => 0, 'data' => array_merge($inRange, ['doc_date' => '2026-12-14'])]);
+            check('บันทึก: นอกช่วงอำนาจเป็นคำเตือน ยังบันทึกได้', $r['code'] === 200 && $r['json']['data']['status'] === 'saved' && in_array('signer_name', array_column($r['json']['data']['warnings'], 'field'), true));
+            // ผู้ดูแลยังไม่มีหนังสือภายนอก ฉบับใหม่จึงใช้ค่าหน่วยงานล้วน (ไม่มีค่าจากฉบับก่อน)
+            $r = $call($doc, 'index', 'GET', $admin, ['type' => 'external']);
+            check('ผู้ลงนามประจำที่หมดช่วงอำนาจ ไม่ถูกเติมในฉบับใหม่', $r['code'] === 200 && $r['json']['data']['document']['data']['signer_name'] === '');
+            $call($org, 'entry', 'POST', $admin, [], ['id' => $signerId, 'kind' => 'signer', 'name' => 'นายเอก ทดสอบ', 'position' => 'ผู้อำนวยการสำนักงานทดสอบ', 'acting' => '', 'valid_from' => '', 'valid_to' => '']);
+            $r = $call($doc, 'index', 'GET', $admin, ['type' => 'external']);
+            check('ล้างช่วงอำนาจ (ไม่จำกัด) แล้ว ผู้ลงนามประจำกลับมาเติมให้', $r['json']['data']['document']['data']['signer_name'] === 'นายเอก ทดสอบ' && Org::find($signerId)['valid_from'] === '');
+
+            // ตรวจหน้าจาก PDF ผ่าน API
+            if ($canPdf) {
+                $long = array_merge(samples()['external'], ['body_cause' => str_repeat('ด้วยสำนักงานได้ดำเนินการตรวจสอบรายละเอียดของโครงการตามที่ได้รับมอบหมายอย่างครบถ้วนแล้ว ', 20)]);
+                $r = $call($doc, 'pages', 'POST', $fresh, [], ['type' => 'external', 'data' => $long]);
+                check('API ตรวจหน้า: หนังสือยาวได้จำนวนหน้าและไม่มีกลุ่มลงนามอยู่โดด ๆ', $r['code'] === 200 && $r['json']['data']['pages'] >= 2 && !in_array('warning', array_column($r['json']['data']['issues'], 'level'), true), $r['body']);
+                $r = $call($doc, 'pages', 'POST', $none, [], ['type' => 'external', 'data' => $long]);
+                check('API ตรวจหน้า: ผู้ไม่มีสิทธิ์ใช้ไม่ได้ (403)', $r['code'] === 403);
+            } else {
+                skip('API ตรวจหน้า', 'ไม่มี LibreOffice');
+            }
 
             $r = $call($org, 'remove', 'POST', $admin, [], ['id' => $signerId]);
             check('ลบผู้ลงนามประจำแล้ว ค่าผู้ลงนามประจำถูกล้าง', $r['code'] === 200 && Org::profile()['signer_id'] === 0 && Org::find($signerId) === null);
