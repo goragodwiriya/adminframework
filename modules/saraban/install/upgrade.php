@@ -32,3 +32,29 @@ if (ensureTable($db, $prefix, $table_saraban_directory)) {
     }
     $content[] = '<li class="correct">saraban_directory อัปเกรดสำเร็จ</li>';
 }
+
+// =============================================================================
+// saraban_template — ต้นแบบข้อความของผู้ใช้
+// =============================================================================
+$table_saraban_template = $prefix.'_saraban_template';
+if (ensureTable($db, $prefix, $table_saraban_template)) {
+    $content[] = '<li class="correct">saraban_template: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_template)) {
+        $content[] = '<li class="correct">saraban_template: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_template อัปเกรดสำเร็จ</li>';
+}
+
+// =============================================================================
+// saraban_template_pin — หมุดต้นแบบของผู้ใช้
+// =============================================================================
+$table_saraban_template_pin = $prefix.'_saraban_template_pin';
+if (ensureTable($db, $prefix, $table_saraban_template_pin)) {
+    $content[] = '<li class="correct">saraban_template_pin: สร้างตารางใหม่</li>';
+} else {
+    if (convertToUtf8mb4($db, $table_saraban_template_pin)) {
+        $content[] = '<li class="correct">saraban_template_pin: แปลงเป็น utf8mb4</li>';
+    }
+    $content[] = '<li class="correct">saraban_template_pin อัปเกรดสำเร็จ</li>';
+}

@@ -42,6 +42,7 @@ use Saraban\Forms\Model as Forms;
 use Saraban\Layout\Model as Layout;
 use Saraban\Org\Model as Org;
 use Saraban\Pdf\Model as Pdf;
+use Saraban\Templates\Model as Templates;
 
 // ---------------------------------------------------------------- helpers
 
@@ -499,6 +500,42 @@ try {
 check('ไฟล์ Word ยังสร้างได้', strlen(render('internal', samples()['internal'])) > 1000);
 Pdf::$disabled = false;
 
+// ---------------------------------------------------------------- 6.1 ต้นแบบข้อความ
+
+section('6.1) ต้นแบบข้อความ');
+$builtins = Templates::builtins();
+check('ต้นแบบของระบบครบ 7 รายการตามแผน', count($builtins) === 7 && array_values(array_map(function ($item) {
+    return $item['name'];
+}, $builtins)) === ['ขอความอนุเคราะห์', 'เชิญประชุม', 'ขออนุมัติโครงการ', 'ขออนุญาตเดินทางไปราชการ', 'นำส่งเอกสาร', 'แต่งตั้งคณะกรรมการ', 'รับสมัครบุคคล']);
+foreach ($builtins as $key => $item) {
+    $fields = Forms::fields($item['type']);
+    $unknown = array_diff(array_keys($item['data']), Templates::CONTENT_FIELDS, array_keys($fields));
+    $outside = array_diff(array_keys($item['data']), Templates::CONTENT_FIELDS);
+    $data = Templates::apply(Forms::defaults($item['type']), Templates::find($key, 0));
+    $check = Forms::validate($item['type'], $data);
+    $blank = array_filter($check['warnings'], function ($w) {
+        return strpos($w['message'], '……') !== false;
+    });
+    $layout = Layout::build($item['type'], Forms::sanitize($item['type'], $data));
+    check('ต้นแบบ '.$item['name'].': ใช้เฉพาะช่องเนื้อความของ'.Forms::get($item['type'])['label'].' จัดหน้าได้ และเตือนช่อง …… ที่ต้องเติม',
+        empty($unknown) && empty($outside) && !empty($layout['blocks']) && !empty($blank),
+        json_encode(['unknown' => array_values($unknown), 'outside' => array_values($outside), 'blank' => count($blank)], JSON_UNESCAPED_UNICODE));
+}
+$content = Templates::content('external', array_merge(samples()['external'], ['subject' => 'ขอเชิญประชุม']));
+check('ต้นแบบไม่เก็บเลขที่ วันที่ ผู้รับ ผู้ลงนาม และข้อมูลติดต่อ', isset($content['subject'], $content['body_cause']) && !array_intersect(array_keys($content), ['doc_no', 'doc_date', 'recipient', 'signer_name', 'signer_position', 'agency', 'address', 'phone', 'email', 'references', 'copy_to']), implode(',', array_keys($content)));
+list($clean, $found) = Templates::scrub([
+    'subject' => 'ขอเชิญนางสาวสมใจ ดีมาก เข้าร่วม',
+    'body_cause' => 'ตามหนังสือ ที่ ศธ 0201/ว45 ลงวันที่ ๕ ม.ค. ๒๕๖๙ ติดต่อ 081-234-5678 หรือ x.y@agency.go.th บัตร 1 2345 67890 12 3',
+    'body_conclusion' => 'จึงเรียนมาเพื่อโปรดพิจารณา'
+]);
+$kinds = array_unique(array_column($found, 'kind'));
+sort($kinds);
+$expected = ['ชื่อบุคคล', 'วันที่', 'อีเมล', 'เลขที่หนังสือ', 'เลขประจำตัวประชาชน', 'โทรศัพท์'];
+sort($expected);
+check('ล้างก่อนแชร์: ชื่อ วันที่ เลขที่หนังสือ (รวมเลข ว และเลขไทย) โทรศัพท์ อีเมล เลขประจำตัว', $kinds === $expected, json_encode($found, JSON_UNESCAPED_UNICODE));
+check('ล้างแล้วไม่เหลือข้อมูลเดิม และข้อความทั่วไปไม่ถูกแตะ', strpos($clean['body_cause'], '0201') === false && strpos($clean['body_cause'], '5678') === false && strpos($clean['subject'], 'สมใจ') === false && $clean['body_conclusion'] === 'จึงเรียนมาเพื่อโปรดพิจารณา', json_encode($clean, JSON_UNESCAPED_UNICODE));
+check('ข้อความที่ไม่มีข้อมูลเฉพาะราย ล้างแล้วไม่เปลี่ยน', Templates::scrub(['body' => 'ให้คณะกรรมการมีหน้าที่ตรวจรับพัสดุ ตามระเบียบกระทรวงการคลัง พ.ศ. 2560'])[1] === []);
+
 // ---------------------------------------------------------------- 7. ผ่าน API กับฐานข้อมูล
 
 if (!$useDb) {
@@ -707,6 +744,84 @@ if (!$useDb) {
             check('ลบผู้ลงนามประจำแล้ว ค่าผู้ลงนามประจำถูกล้าง', $r['code'] === 200 && Org::profile()['signer_id'] === 0 && Org::find($signerId) === null);
             $r = $call($org, 'remove', 'POST', $owner, [], ['id' => $recipientId]);
             check('ผู้ใช้ทั่วไปลบรายชื่อไม่ได้ (403)', $r['code'] === 403 && Org::find($recipientId) !== null);
+
+            // ---------------------------------------------------------------- 9. คลังต้นแบบ
+            section('9) คลังต้นแบบ');
+            $tpl = 'Saraban\\Templates\\Controller';
+            $r = $call($tpl, 'index', 'GET', $owner, []);
+            $keys = array_column($r['json']['data']['templates'], 'key');
+            check('ผู้ใช้เห็นต้นแบบของระบบครบ 7 รายการ', $r['code'] === 200 && count(array_filter($keys, function ($k) {
+                return strpos($k, 'b-') === 0;
+            })) === 7);
+            $r = $call($tpl, 'index', 'GET', $none, []);
+            check('ผู้ไม่มีสิทธิ์เปิดคลังต้นแบบไม่ได้ (403)', $r['code'] === 403);
+
+            $r = $call($doc, 'index', 'GET', $fresh, ['type' => 'external', 'template' => 'b-meeting']);
+            $fromTpl = $r['json']['data']['document'];
+            check('เริ่มร่างจากต้นแบบ: เรื่องและเนื้อความจากต้นแบบ เลขที่และส่วนราชการจากหน่วยงาน ผู้รับว่าง',
+                $r['code'] === 200 && strpos($fromTpl['data']['subject'], 'ขอเชิญประชุม') === 0 && $fromTpl['data']['doc_no'] === 'นร 0105/' && $fromTpl['data']['recipient'] === '' && $fromTpl['template']['key'] === 'b-meeting');
+            $r = $call($doc, 'index', 'GET', $fresh, ['type' => 'internal', 'template' => 'b-meeting']);
+            check('ต้นแบบต่างแบบหนังสือใช้ไม่ได้ (404)', $r['code'] === 404);
+
+            $privateData = array_merge(samples()['external'], ['subject' => 'ขอเชิญนายสมชาย ใจดี เป็นวิทยากร', 'body_cause' => 'ตามหนังสือ ที่ นร 0105/99 ลงวันที่ 1 ธันวาคม 2569']);
+            $r = $call($tpl, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'external', 'name' => '  เชิญวิทยากร  ', 'data' => $privateData, 'shared' => 0]);
+            $privKey = isset($r['json']['data']['key']) ? $r['json']['data']['key'] : '';
+            $stored = $privKey ? Templates::find($privKey, $users['owner']) : null;
+            check('บันทึกต้นแบบส่วนตัว: ตัดช่องเฉพาะฉบับ เก็บข้อความตามที่พิมพ์ (ยังไม่ล้าง)', $stored && $stored['name'] === 'เชิญวิทยากร' && !isset($stored['data']['doc_no']) && !isset($stored['data']['recipient']) && strpos($stored['data']['subject'], 'สมชาย') !== false && !$stored['shared']);
+            $r = $call($tpl, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'external', 'name' => '', 'data' => $privateData]);
+            check('ไม่ตั้งชื่อต้นแบบ เป็นข้อผิดพลาด (400)', $r['code'] === 400);
+            $r = $call($tpl, 'save', 'POST', $owner, [], ['id' => 0, 'type' => 'external', 'name' => 'ว่าง', 'data' => ['doc_no' => 'x']]);
+            check('ไม่มีเนื้อความ บันทึกเป็นต้นแบบไม่ได้ (400)', $r['code'] === 400);
+
+            $r = $call($tpl, 'index', 'GET', $other, ['type' => 'external']);
+            check('ผู้อื่นไม่เห็นต้นแบบส่วนตัว', !in_array($privKey, array_column($r['json']['data']['templates'], 'key'), true));
+            $r = $call($doc, 'index', 'GET', $other, ['type' => 'external', 'template' => $privKey]);
+            check('ผู้อื่นใช้ต้นแบบส่วนตัวไม่ได้ (404)', $r['code'] === 404);
+            foreach (['pin' => ['pinned' => 1], 'copy' => [], 'update' => ['name' => 'แอบแก้'], 'remove' => []] as $method => $extra) {
+                $r = $call($tpl, $method, 'POST', $other, [], ['key' => $privKey] + $extra);
+                check('ผู้อื่น '.$method.' ต้นแบบส่วนตัวไม่ได้ (404)', $r['code'] === 404);
+            }
+
+            $r = $call($tpl, 'update', 'POST', $owner, [], ['key' => $privKey, 'shared' => 1]);
+            $shared = Templates::find($privKey, $users['other']);
+            check('แชร์แล้ว: ล้างชื่อ เลขที่ และวันที่ แจ้งรายการที่ล้าง ผู้อื่นเห็น',
+                $r['code'] === 200 && count($r['json']['data']['scrubbed']) === 3 && $shared && strpos($shared['data']['subject'], 'สมชาย') === false && strpos($shared['data']['body_cause'], '0105') === false,
+                $shared ? json_encode($shared['data'], JSON_UNESCAPED_UNICODE) : $r['body']);
+            $r = $call($tpl, 'index', 'GET', $other, ['type' => 'external']);
+            $row = array_values(array_filter($r['json']['data']['templates'], function ($t) use ($privKey) {
+                return $t['key'] === $privKey;
+            }));
+            check('รายการของผู้อื่นแสดงว่าแชร์โดยใคร', $row && $row[0]['source'] === 'shared' && $row[0]['owner'] === 'ผู้ทดสอบ owner');
+            $r = $call($tpl, 'update', 'POST', $other, [], ['key' => $privKey, 'shared' => 0]);
+            check('ผู้อื่นเลิกแชร์ต้นแบบของคนอื่นไม่ได้ (404)', $r['code'] === 404 && Templates::find($privKey, $users['other']) !== null);
+            $r = $call($tpl, 'remove', 'POST', $other, [], ['key' => $privKey]);
+            check('ผู้อื่นลบต้นแบบที่แชร์ไม่ได้ (403)', $r['code'] === 403);
+
+            $r = $call($tpl, 'pin', 'POST', $other, [], ['key' => $privKey, 'pinned' => 1]);
+            $call($tpl, 'pin', 'POST', $other, [], ['key' => 'b-travel', 'pinned' => 1]);
+            $call($tpl, 'pin', 'POST', $other, [], ['key' => 'b-travel', 'pinned' => 1]);
+            $r = $call($tpl, 'index', 'GET', $other, ['pinned' => 1]);
+            $pinned = array_column($r['json']['data']['templates'], 'key');
+            sort($pinned);
+            $want = ['b-travel', $privKey];
+            sort($want);
+            check('ปักหมุดต้นแบบที่แชร์และของระบบ (ปักซ้ำไม่เพิ่ม)', $pinned === $want && (int) $db->count('saraban_template_pin', [['user_id', $users['other']]]) === 2, json_encode($pinned));
+            $r = $call($tpl, 'index', 'GET', $owner, ['pinned' => 1]);
+            check('หมุดเป็นของแต่ละคน', $r['json']['data']['templates'] === []);
+            $r = $call($tpl, 'pin', 'POST', $other, [], ['key' => 'b-nothing', 'pinned' => 1]);
+            check('ปักหมุดต้นแบบที่ไม่มีอยู่ไม่ได้ (404)', $r['code'] === 404);
+
+            $r = $call($tpl, 'copy', 'POST', $other, [], ['key' => $privKey]);
+            $copyKey = isset($r['json']['data']['key']) ? $r['json']['data']['key'] : '';
+            $copy = $copyKey ? Templates::find($copyKey, $users['other']) : null;
+            check('คัดลอกต้นแบบที่แชร์เป็นของตัวเอง (ไม่แชร์ต่อ)', $copy && $copy['own'] && !$copy['shared'] && $copy['name'] === 'สำเนา เชิญวิทยากร');
+            $r = $call($tpl, 'copy', 'POST', $other, [], ['key' => 'b-recruit']);
+            check('คัดลอกต้นแบบของระบบได้', $r['code'] === 200);
+            $r = $call($tpl, 'remove', 'POST', $other, [], ['key' => 'b-recruit']);
+            check('ลบต้นแบบของระบบไม่ได้ (404)', $r['code'] === 404);
+
+            $r = $call($tpl, 'remove', 'POST', $admin, [], ['key' => $privKey]);
+            check('ผู้ดูแลลบต้นแบบที่ผู้อื่นแชร์ได้ และหมุดที่ชี้มาถูกลบด้วย', $r['code'] === 200 && Templates::find($privKey, $users['owner']) === null && (int) $db->count('saraban_template_pin', [['template_key', $privKey]]) === 0);
         } finally {
             if ($orgBackup === null) {
                 @unlink($orgFile);
@@ -724,6 +839,8 @@ if (!$useDb) {
     } finally {
         foreach ($users as $id) {
             $db->delete('saraban_document', [['owner_id', $id]], 0);
+            $db->delete('saraban_template', [['owner_id', $id]], 0);
+            $db->delete('saraban_template_pin', [['user_id', $id]], 0);
             $db->delete('user_session', [['member_id', $id]], 0);
             $db->delete('user', [['id', $id]]);
         }

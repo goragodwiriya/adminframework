@@ -1,0 +1,20 @@
+<!-- คลังต้นแบบ (/saraban-templates) — ต้นแบบข้อความของระบบ ของฉัน และที่แชร์ในหน่วยงาน -->
+<div class="card-groups saraban" data-script="sarabanTemplates">
+  <header>
+    <div>
+      <h1 class="icon-copy">คลังต้นแบบ</h1>
+      <p>ข้อความที่ใช้ซ้ำบนแบบหนังสือ ต้นแบบเก็บเฉพาะเรื่องและเนื้อความ ไม่เก็บเลขที่ วันที่ ผู้รับ และผู้ลงนาม</p>
+    </div>
+    <div class="saraban-actions">
+      <label class="saraban-filter">
+        <span>แบบหนังสือ</span>
+        <select data-ref="type"><option value="">ทุกแบบ</option></select>
+      </label>
+    </div>
+  </header>
+  <div class="content-body">
+    <ul class="saraban-notices" data-ref="notices" hidden></ul>
+    <p class="saraban-hint">สร้างต้นแบบของคุณได้จากหน้าร่างหนังสือ ด้วยปุ่ม "บันทึกเป็นต้นแบบ" ก่อนแชร์ ระบบล้างเลขที่หนังสือ วันที่ เลขประจำตัว โทรศัพท์ อีเมล และชื่อบุคคลในเนื้อความเป็น "……" ผู้แชร์ยังต้องตรวจข้อความอีกครั้ง</p>
+    <ul class="saraban-templates" data-ref="list"></ul>
+  </div>
+</div>

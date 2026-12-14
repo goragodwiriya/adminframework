@@ -6,6 +6,7 @@
  *
  *   GET  api/saraban/document?id=N          เปิดฉบับที่บันทึกไว้ (เฉพาะของเจ้าของ)
  *   GET  api/saraban/document?type=external เริ่มฉบับใหม่
+ *   GET  api/saraban/document?type=external&template=b-assist  เริ่มฉบับใหม่จากต้นแบบ
  *   POST api/saraban/document/save          บันทึก (กันบันทึกทับด้วย revision)
  *   POST api/saraban/document/preview       จัดหน้า + ตรวจข้อมูล (ไม่บันทึก)
  *   GET  api/saraban/document/summary       ภาพรวมของผู้ใช้ (หน้าเอกสารของฉัน)
@@ -72,6 +73,15 @@ class Controller extends ApiController
                 if (!Forms::get($type)) {
                     return $this->errorResponse('ไม่รู้จักแบบหนังสือนี้', 400);
                 }
+                $data = Model::newData($type, $login->id);
+                $key = $request->get('template')->filter('a-z0-9\\-');
+                if ($key !== '') {
+                    $template = \Saraban\Templates\Model::find($key, $login->id);
+                    if (!$template || $template['type'] !== $type) {
+                        return $this->errorResponse('ไม่พบต้นแบบนี้สำหรับแบบหนังสือที่เลือก', 404);
+                    }
+                    $data = \Saraban\Templates\Model::apply($data, $template);
+                }
                 $document = [
                     'id' => 0,
                     'type' => $type,
@@ -79,7 +89,8 @@ class Controller extends ApiController
                     'revision' => 0,
                     'created_at' => null,
                     'updated_at' => null,
-                    'data' => Model::newData($type, $login->id)
+                    'data' => $data,
+                    'template' => $key !== '' ? ['key' => $template['key'], 'name' => $template['name']] : null
                 ];
             }
 
