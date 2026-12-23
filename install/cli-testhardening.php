@@ -398,6 +398,36 @@ $ttl = trim((string) shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg
     .' include '.var_export($project.'Kotchasan/load.php', true).'; \Kotchasan::createWebApplication(); echo CACHE_TTL;'
 ).' 2>&1'));
 $check('DB_CACHE โดยไม่ตั้ง cache_expire → CACHE_TTL 3600 (ไม่ใช่ 0 = ไม่หมดอายุ)', $ttl === '3600', $ttl);
+// An application whose Config defaults cache_expire above 0 (Gcms\Config): the settings page says
+// "0 = disabled", but a saved 0 turned the query cache on for 3600 seconds
+$cacheRun = function ($siteValue) use ($work, $project) {
+    return trim((string) shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg(
+        'define("ROOT_PATH", '.var_export($work.'nocfg/', true).'); define("DB_CACHE", true); $_SERVER["HTTP_HOST"] = "localhost";'
+        .' include '.var_export($project.'Kotchasan/load.php', true).';'
+        .' class AppCfg extends \Kotchasan\Config { public $cache_expire = 5; }'
+        .' $cfg = AppCfg::create(); $cfg->cache_expire = '.(int) $siteValue.'; \Kotchasan::createWebApplication($cfg);'
+        .' echo (defined("CACHE_TTL") ? CACHE_TTL : "-")." ".(\Kotchasan\Database::getQueryCache() === null ? "off" : "on");'
+    ).' 2>&1'));
+};
+$off = $cacheRun(0);
+$on = $cacheRun(120);
+$check('Config ของแอปที่ค่าเริ่มต้น cache_expire > 0: ไซต์ตั้ง 0 → ไม่เปิด query cache · ตั้ง 120 → CACHE_TTL 120', $off === '- off' && $on === '120 on', $off.' | '.$on);
+// commit()/rollback(): the writes emptied the cache before the commit, so rows read and cached
+// in between (by this request inside the transaction, or by another one) outlived the commit/rollback
+$txCache = trim((string) shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshellarg(
+    'define("ROOT_PATH", '.var_export($work, true).'); $_SERVER["HTTP_HOST"] = "localhost";'
+    .' include '.var_export($project.'Kotchasan/load.php', true).';'
+    .' \Kotchasan\Database::config(["default" => ["driver" => "sqlite", "database" => ":memory:"]]);'
+    .' $db = \Kotchasan\Database::create(); $db->raw("CREATE TABLE t (v INTEGER)"); $db->raw("INSERT INTO t VALUES (1)");'
+    .' \Kotchasan\Database::configureCache(["driver" => "memory"], 60);'
+    .' $count = function () use ($db) { return count($db->createQuery()->select("v")->from("t")->cacheOn()->fetchAll()); };'
+    .' $db->beginTransaction(); $db->raw("INSERT INTO t VALUES (2)"); $inside = $count(); $db->rollback(); $afterRollback = $count();'
+    .' $db->beginTransaction(); $db->raw("INSERT INTO t VALUES (3)"); $db->commit(); $before = $count();'
+    .' $db->beginTransaction(); $count(); $db->commit(); $hits = \Kotchasan\Database::getQueryCache()->getStats()["hits"] ?? 0; $count();'
+    .' $hitsAfter = \Kotchasan\Database::getQueryCache()->getStats()["hits"] ?? 0;'
+    .' echo "$inside $afterRollback $before ".($hitsAfter - $hits);'
+).' 2>&1'));
+$check('rollback() ล้างแถวที่แคชไว้ใน transaction · commit() ล้าง query cache (อ่านหลัง commit ไปที่ฐานข้อมูล)', $txCache === '2 1 2 0', $txCache);
 
 // ---------------------------------------------------------------------------
 echo "Sql dialect\n";
