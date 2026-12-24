@@ -10,6 +10,7 @@
  *   M1 Sql::IN('x', ['U.password']) กลายเป็นชื่อคอลัมน์
  *   M2 operator / key ของ set() values() เขียนลง SQL ตรง ๆ
  *   M3-M9 L1-L8 ตามหัวข้อด้านล่าง
+ *   Image: ไฟล์เล็กที่กว้าง x สูงมหาศาลกินหน่วยความจำของเซิร์ฟเวอร์ (theme.gcms.in.th PR #1, 2026-12-24)
  *
  * ROOT_PATH เป็นโฟลเดอร์ชั่วคราว (ฐาน SQLite และไฟล์ภาษาอยู่ในนั้น) ไม่แตะไฟล์ของโปรเจ็ค
  *
@@ -428,6 +429,31 @@ $txCache = trim((string) shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshel
     .' echo "$inside $afterRollback $before ".($hitsAfter - $hits);'
 ).' 2>&1'));
 $check('rollback() ล้างแถวที่แคชไว้ใน transaction · commit() ล้าง query cache (อ่านหลัง commit ไปที่ฐานข้อมูล)', $txCache === '2 1 2 0', $txCache);
+
+// ---------------------------------------------------------------------------
+echo "Image: width x height is checked before GD opens the file\n";
+// a 1-bit PNG of 8000 x 6000 (48 megapixels) is a few KB on disk; GD's memory is outside memory_limit
+$bigPng = (function ($width, $height) {
+    $chunk = function ($type, $data) {
+        return pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
+    };
+
+    return "\x89PNG\r\n\x1a\n".$chunk('IHDR', pack('NNC5', $width, $height, 1, 0, 0, 0, 0))
+        .$chunk('IDAT', gzcompress(str_repeat("\0", (int) (ceil($width / 8) + 1) * $height), 9)).$chunk('IEND', '');
+})(8000, 6000);
+file_put_contents($work.'big.png', $bigPng);
+$message = '';
+try {
+    \Kotchasan\Image::resize($work.'big.png', $work, 'small.png', 100);
+} catch (\RuntimeException $e) {
+    $message = $e->getMessage();
+}
+$check('Image::resize() ไม่เปิดรูป 48 ล้านพิกเซล (ไฟล์ '.round(strlen($bigPng) / 1024).' KB) และบอกเหตุผล',
+    strpos($message, 'too many pixels') !== false && !is_file($work.'small.png'), $message);
+$check('Image::loadImageFromBase64() ไม่เปิดรูป 48 ล้านพิกเซล', \Kotchasan\Image::loadImageFromBase64('data:image/png;base64,'.base64_encode($bigPng)) === false);
+imagepng(imagecreatetruecolor(800, 600), $work.'photo.png');
+$small = \Kotchasan\Image::resize($work.'photo.png', $work, 'small.png', 100);
+$check('รูปขนาดปกติยังย่อได้', ($small['width'] ?? 0) === 100 && ($small['height'] ?? 0) === 75, json_encode($small));
 
 // ---------------------------------------------------------------------------
 echo "Sql dialect\n";

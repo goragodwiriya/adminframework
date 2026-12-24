@@ -1758,6 +1758,7 @@
     "The opening page of links": "หน้าที่เปิดเมื่อคลิกที่ลิงก์",
     "The page will appear on your site is in maintenance mode": "หน้าจะปรากฏบนไซต์ของคุณเมื่ออยู่ในโหมดบำรุงรักษา",
     "The PromptPay ID (phone number or national ID) to receive payments": "หมายเลข PromptPay (หมายเลขโทรศัพท์หรือหมายเลขบัตรประชาชน) เพื่อรับการชำระเงิน",
+    "The picture has too many pixels, make it smaller and try again": "รูปนี้กว้าง × สูงเกินไป ย่อรูปก่อนแล้วลองใหม่",
     "The request body must be JSON": "ต้องส่ง body เป็น JSON",
     "The request is too old": "คำขอเก่าเกินไป",
     "The selected area is {width} px wide, at least {min} px is recommended": "ส่วนที่เลือกกว้าง {width} px ควรกว้างอย่างน้อย {min} px",
