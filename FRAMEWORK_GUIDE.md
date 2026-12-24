@@ -604,7 +604,7 @@ function initProfile() {
 </table>
 ```
 
-- ชื่อพารามิเตอร์ = `data-field` (ช่วงวันที่ = `data-range-names`) — ห้ามใช้ `module` `method` `action` (Router สงวนไว้)
+- ชื่อพารามิเตอร์ = `data-field` (ช่วงวันที่ = `data-range-names`) — เลี่ยง `module` `method` `action`: ค่าใน query ไม่เปลี่ยนคลาสที่ถูกเรียก แต่เมื่อไม่ได้ส่งมา `$request->get('method')` จะได้ชื่อจาก path (`api/x/payments` → `payments`) ตัวกรองจึงต้องตรวจกับรายการที่รู้จักก่อนใช้
 - ชื่อพารามิเตอร์ซ้ำกับคอลัมน์ที่แสดงอยู่แล้ว ให้ใส่ตัวกรองบนคอลัมน์นั้นเลย (ห้ามมี `data-field` ซ้ำสองคอลัมน์)
 - ตัวเลือกของ select/tabs มาจาก `getFilters()` ของ API (`filters` ใน response) — ไม่ใช่ `getOptions()`
 - API ส่งตัวเลือก "ทั้งหมด" มาเองแล้ว → `data-show-all="false"`

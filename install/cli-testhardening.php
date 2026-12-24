@@ -10,6 +10,7 @@
  *   M1 Sql::IN('x', ['U.password']) กลายเป็นชื่อคอลัมน์
  *   M2 operator / key ของ set() values() เขียนลง SQL ตรง ๆ
  *   M3-M9 L1-L8 ตามหัวข้อด้านล่าง
+ *   Router: query string และ URL แปลง ๆ เลือกคลาสแทน path ได้ จึงข้ามด่านที่ตรวจ path (bluprint.in.th, 2026-12-25)
  *   Image: ไฟล์เล็กที่กว้าง x สูงมหาศาลกินหน่วยความจำของเซิร์ฟเวอร์ (theme.gcms.in.th PR #1, 2026-12-24)
  *
  * ROOT_PATH เป็นโฟลเดอร์ชั่วคราว (ฐาน SQLite และไฟล์ภาษาอยู่ในนั้น) ไม่แตะไฟล์ของโปรเจ็ค
@@ -468,6 +469,97 @@ $dialect = trim((string) shell_exec(escapeshellarg(PHP_BINARY).' -r '.escapeshel
     .' echo $db->raw("SELECT ".\Kotchasan\Database\Sql::NEXT("id", "t", null, "next")->toSql().", ".\Kotchasan\Database\Sql::POSITION("b", "`n`", "p")->toSql()." FROM t")->fetch()->p;'
 ).' 2>&1'));
 $check('Sql::NEXT()/POSITION() เขียนตามไดรเวอร์ของการเชื่อมต่อ (SQLite: "id", INSTR)', strpos($dialect, '`') === false && substr($dialect, -1) === '2', $dialect);
+
+// ---------------------------------------------------------------------------
+echo "Router\n";
+// ปลายทางของ API ต้องเป็นตัวที่ path บอกเท่านั้น: ด่านของแอป (เช่นคอนโซลกลางของระบบหลายไซต์) ตรวจจาก path
+// อีกโปรเซส เพราะต้องประกาศคลาสจำลองและ Response ส่ง header
+file_put_contents($work.'router.php', <<<'PHP'
+<?php
+namespace Index\Auth { class Controller {
+    public function index($r) { return \Probe::hit('Index', $r); }
+    public function show($r) { return \Probe::hit('Index::show', $r); }
+} }
+namespace Sysadmin\Customers { class Controller { public function index($r) { return \Probe::hit('Sysadmin', $r); } } }
+namespace Sysadmin\Customer { class Model { public function index($r) { return \Probe::hit('Model', $r); } } }
+namespace Index\Index { class Controller { public function index($r) { return \Probe::hit('Default', $r); } } }
+namespace {
+    define('ROOT_PATH', $argv[1]);
+    define('APP_PATH', $argv[1]);
+    define('BASE_PATH', '/');
+    define('DATA_FOLDER', 'datas/');
+    $_SERVER['HTTP_HOST'] = 'localhost';
+    $_SERVER['REQUEST_METHOD'] = 'GET';
+    $_SERVER['REMOTE_ADDR'] = '127.0.0.1';
+    include $argv[2].'Kotchasan/load.php';
+    class Probe extends \Kotchasan\Router
+    {
+        public static $hit;
+        public static function hit($name, $request)
+        {
+            self::$hit = [$name, $request->getQueryParams()];
+
+            return ['success' => true];
+        }
+        public static function open($script, $uri)
+        {
+            self::$cfg = \Kotchasan\Config::create();
+            self::$cfg->api_tokens = ['x'];
+            self::$cfg->api_ips = ['0.0.0.0'];
+            $_SERVER['SCRIPT_NAME'] = '/'.$script;
+            $_SERVER['SCRIPT_FILENAME'] = '/www/'.$script;
+            $_SERVER['REQUEST_URI'] = $uri;
+            $_SERVER['QUERY_STRING'] = explode('?', $uri, 2)[1] ?? '';
+            parse_str($_SERVER['QUERY_STRING'], $_GET);
+            self::$request = new \Kotchasan\Http\Request(true);
+            self::$hit = ['', []];
+            ob_start();
+            try {
+                (new static())->init('Index\Index\Controller');
+            } catch (\InvalidArgumentException $e) {
+                self::$hit = ['404', []];
+            }
+            ob_end_clean();
+
+            return self::$hit;
+        }
+    }
+    ob_start();
+    $out = [];
+    foreach (json_decode($argv[3], true) as [$script, $uri]) {
+        $out[] = Probe::open($script, $uri);
+    }
+    ob_end_clean();
+    echo json_encode($out);
+}
+PHP);
+$routes = [
+    // [ไฟล์ทางเข้า, URL, คลาสที่ต้องถูกเรียก ('' = ไม่มี), ค่าใน query ที่คอนโทรลเลอร์ต้องเห็น]
+    ['api.php', '/api/sysadmin/customers', 'Sysadmin', []],
+    ['api.php', '/api.php/index/auth/show', 'Index::show', []],
+    ['api.php', '/api/index/auth/15', 'Index', ['id' => 15]],
+    ['api.php', '/api/index/auth?module=sysadmin&method=customers', 'Index', ['module' => 'sysadmin', 'method' => 'customers']],
+    ['api.php', '/api/index/auth?action=show', 'Index', ['action' => 'show']],
+    ['api.php', '/api/index/auth/show?action=approve', 'Index::show', ['action' => 'approve']],
+    ['api.php', '/api/%73ysadmin/customers', '', []],
+    ['api.php', '/api/sysadmiNn/customers', '', []],
+    ['api.php', '/api/-/xapi/sysadmin/customers', '', []],
+    ['api.php', '/api.php?module=sysadmin&method=customers', '', []],
+    ['api.php', '/api.php/-/sysadmin/controller/customers', '', []],
+    ['api.php', '/api.php/-/sysadmin/model/customer', '', []],
+    ['api.php', '//api.php/-/sysadmin/controller/customers', '', []],
+    ['api.php', '/x/../api.php/-/sysadmin/controller/customers', '', []],
+    ['index.php', '/index.php/sysadmin/controller/customers', 'Sysadmin', []],
+    ['index.php', '/index/controller/auth?module=sysadmin&_dir=customers', 'Index', ['module' => 'sysadmin']],
+    ['index.php', '/index.php?module=news&id=3', 'Default', ['module' => 'news', 'id' => '3']],
+    ['index.php', '/news/%E0%B8%82%E0%B9%88%E0%B8%B2%E0%B8%A7.html', 'Default', ['module' => 'news', 'alias' => 'ข่าว']]
+];
+$answers = json_decode((string) shell_exec(escapeshellarg(PHP_BINARY).' '.escapeshellarg($work.'router.php').' '.escapeshellarg($work).' '.escapeshellarg($project).' '
+    .escapeshellarg(json_encode(array_map(function ($r) {return [$r[0], $r[1]];}, $routes))).' 2>/dev/null'), true);
+foreach ($routes as $i => [$script, $uri, $class, $query]) {
+    [$hit, $seen] = $answers[$i] ?? ['ไม่มีคำตอบ', []];
+    $check($uri.' → '.($class === '' ? 'ไม่เรียกคลาสใด' : $class), $hit === $class && array_intersect_key($seen, $query) == $query, json_encode([$hit, $seen], JSON_UNESCAPED_UNICODE));
+}
 
 $failed = count(array_filter($results, function ($r) {return !$r;}));
 echo "\n".($failed ? "$failed of ".count($results).' checks failed' : 'all '.count($results).' checks passed')."\n";
