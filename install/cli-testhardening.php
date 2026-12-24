@@ -432,7 +432,7 @@ $check('rollback() ล้างแถวที่แคชไว้ใน transa
 
 // ---------------------------------------------------------------------------
 echo "Image: width x height is checked before GD opens the file\n";
-// a 1-bit PNG of 8000 x 6000 (48 megapixels) is a few KB on disk; GD's memory is outside memory_limit
+// a 1-bit PNG of 8000 x 8000 (64 megapixels) is a few KB on disk; GD's memory is outside memory_limit
 $bigPng = (function ($width, $height) {
     $chunk = function ($type, $data) {
         return pack('N', strlen($data)).$type.$data.pack('N', crc32($type.$data));
@@ -440,7 +440,7 @@ $bigPng = (function ($width, $height) {
 
     return "\x89PNG\r\n\x1a\n".$chunk('IHDR', pack('NNC5', $width, $height, 1, 0, 0, 0, 0))
         .$chunk('IDAT', gzcompress(str_repeat("\0", (int) (ceil($width / 8) + 1) * $height), 9)).$chunk('IEND', '');
-})(8000, 6000);
+})(8000, 8000);
 file_put_contents($work.'big.png', $bigPng);
 $message = '';
 try {
@@ -448,9 +448,10 @@ try {
 } catch (\RuntimeException $e) {
     $message = $e->getMessage();
 }
-$check('Image::resize() ไม่เปิดรูป 48 ล้านพิกเซล (ไฟล์ '.round(strlen($bigPng) / 1024).' KB) และบอกเหตุผล',
+$check('Image::resize() ไม่เปิดรูป 64 ล้านพิกเซล (ไฟล์ '.round(strlen($bigPng) / 1024).' KB) และบอกเหตุผล',
     strpos($message, 'too many pixels') !== false && !is_file($work.'small.png'), $message);
-$check('Image::loadImageFromBase64() ไม่เปิดรูป 48 ล้านพิกเซล', \Kotchasan\Image::loadImageFromBase64('data:image/png;base64,'.base64_encode($bigPng)) === false);
+$check('Image::loadImageFromBase64() ไม่เปิดรูป 64 ล้านพิกเซล', \Kotchasan\Image::loadImageFromBase64('data:image/png;base64,'.base64_encode($bigPng)) === false);
+$check('Image::canOpen() รับรูปเต็มขนาดของมือถือ (50 ล้านพิกเซล 8160 x 6120)', \Kotchasan\Image::canOpen([8160, 6120]) && !\Kotchasan\Image::canOpen([0, 6120]));
 imagepng(imagecreatetruecolor(800, 600), $work.'photo.png');
 $small = \Kotchasan\Image::resize($work.'photo.png', $work, 'small.png', 100);
 $check('รูปขนาดปกติยังย่อได้', ($small['width'] ?? 0) === 100 && ($small['height'] ?? 0) === 75, json_encode($small));
