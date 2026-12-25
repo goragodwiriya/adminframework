@@ -49,6 +49,14 @@ class Controller extends ApiController
             return $this->errorResponse('Invalid webhook payload', 400);
         }
 
+        if (!class_exists(Processor::class) || !class_exists(Dispatcher::class)) {
+            // โปรเจ็คที่ไม่มีแชตบอต (ไม่มี Gcms/Chat/Processor.php) ตอบรับเฉย ๆ ไม่อย่างนั้น Telegram จะส่งซ้ำ
+            return $this->successResponse([
+                'handled' => 0,
+                'ignored' => 1
+            ], 'Telegram update ignored');
+        }
+
         $rawText = $this->extractIncomingText($payload);
         $processor = new Processor();
         $message = $processor->normalize('telegram', $payload);

@@ -6,9 +6,18 @@ Options -Indexes
   <FilesMatch "\.(md|sql|sqlite|sqlite3|log|bak|orig|dist|cache|gz)$">
     Require all denied
   </FilesMatch>
+  # ไฟล์ของเครื่องมือพัฒนา ไม่ใช่ส่วนหนึ่งของเว็บ (manifest.json ยังเปิดได้)
+  # nginx: location ~ /(package(-lock)?\.json|composer\.(json|lock)|vite\.config\.js)$ { deny all; }
+  <FilesMatch "^(package(-lock)?\.json|composer\.(json|lock)|vite\.config\.js)$">
+    Require all denied
+  </FilesMatch>
 </IfModule>
 
 RewriteEngine On
+
+# ไฟล์และโฟลเดอร์ที่ขึ้นต้นด้วยจุด (.git .env .gitignore) ยกเว้น .well-known ที่ใช้ออกใบรับรอง SSL
+# nginx: location ~ /\.(?!well-known(/|$)) { deny all; }
+RewriteRule (^|/)\.(?!well-known(/|$)) - [F,L]
 
 # โฟลเดอร์ที่ระบบเขียนเองระหว่างทำงาน ไม่มีอะไรให้เบราว์เซอร์เปิด: แคช (revoked_tokens.json,
 # *.cache) และ log ทุกระดับ — รวม datas/users/<ไซต์>/cache ของเว็บหลายไซต์ · ไฟล์อัปโหลดอื่นใน datas/ ยังเปิดได้

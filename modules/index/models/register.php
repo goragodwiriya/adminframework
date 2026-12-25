@@ -226,13 +226,14 @@ class Model extends \Kotchasan\Model
         $message = self::getSuccessMessage($save);
         if ($options['require_approval']) {
             // แจ้งแอดมินให้ตรวจสอบสมาชิกใหม่
-            $message = \Index\Email\Model::sendApprove($baseUrl);
+            \Index\Email\Model::sendApprove($baseUrl);
         } elseif ($options['send_email']) {
             // Send welcome/verification email if enabled
             $err = self::sendRegistrationEmail($save, $data['password'], $baseUrl);
             if ($err !== '') {
-                // สมัครสำเร็จแล้วแต่ส่งอีเมลไม่ได้ — แจ้งข้อผิดพลาดแทน เหมือนเวอร์ชันเก่า
-                $message = $err;
+                // สมัครสำเร็จแล้วแต่ส่งไม่ได้ สาเหตุของระบบเมล (ชื่อเซิร์ฟเวอร์ ฯลฯ) เก็บใน log ไม่แสดงให้คนนอกเห็น
+                \Kotchasan\Logger::error('Registration message not sent (user '.$userId.'): '.$err);
+                $message = Language::get('Your account has been created, but the message could not be sent. Please contact the administrator.');
             }
         }
 

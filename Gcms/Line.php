@@ -59,7 +59,13 @@ class Line extends \Kotchasan\KBase
         $ch->setHeaders($headers);
         $content = $ch->post($url, json_encode($datas));
 
-        return json_decode($content, true) ?: [];
+        $result = json_decode((string) $content, true);
+        if (!is_array($result)) {
+            // เชื่อมต่อไม่ได้หรือคำตอบอ่านไม่ออก ต้องไม่ถูกนับว่าส่งสำเร็จ (LINE ตอบ {} เมื่อสำเร็จ)
+            return ['message' => $ch->errorMessage() ?: 'No response from LINE'];
+        }
+
+        return $result;
     }
 
     /**

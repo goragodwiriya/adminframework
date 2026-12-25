@@ -2042,6 +2042,7 @@ return array(
   'Your account' => 'บัญชีของคุณ',
   'Your account does not have a valid email address' => 'บัญชีของคุณไม่มีที่อยู่อีเมลที่ถูกต้อง',
   'Your account has been approved.' => 'บัญชีของท่านได้รับการอนุมัติเรียบร้อยแล้ว',
+  'Your account has been created, but the message could not be sent. Please contact the administrator.' => 'สร้างบัญชีแล้ว แต่ส่งข้อความไม่สำเร็จ กรุณาติดต่อผู้ดูแลระบบ',
   'Your account has not been approved, please wait or contact the administrator.' => 'บัญชีของท่านยังไม่ได้รับการอนุมัติ กรุณารอ หรือติดต่อสอบถามไปยังผู้ดูแล',
   'Your account is not active' => 'บัญชีของคุณยังไม่ได้เปิดใช้งาน',
   'Your email has been verified successfully!' => 'ยืนยันอีเมลของคุณสำเร็จแล้ว!',

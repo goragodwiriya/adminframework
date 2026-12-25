@@ -45,7 +45,7 @@ class sms
                         $count_fail = 0;
                         $used_credit = 0;
                         for ($i = 0; $i < $count; ++$i) {
-                            if ($sms->QUEUE[$i]->Status) {
+                            if ((int) $sms->QUEUE[$i]->Status > 0) {
                                 ++$count_pass;
                                 $used_credit += $sms->QUEUE[$i]->UsedCredit;
                             } else {
